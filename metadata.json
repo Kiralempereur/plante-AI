@@ -1,0 +1,6 @@
+{
+  "name": "Plantia AI",
+  "description": "Plant identification and diagnostics app powered by Gemini. Capture photos, discover plant species, assess foliage health, and advice on botanical care.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

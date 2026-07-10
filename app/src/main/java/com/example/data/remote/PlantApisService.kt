@@ -1,0 +1,406 @@
+package com.example.data.remote
+
+import android.graphics.Bitmap
+import android.util.Log
+import com.squareup.moshi.JsonClass
+import com.squareup.moshi.Moshi
+import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
+import okhttp3.*
+import okhttp3.MediaType.Companion.toMediaType
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+
+// --- Pl@ntNet API Models ---
+@JsonClass(generateAdapter = true)
+data class PlantNetIdentifyResponse(
+    val results: List<PlantNetResult>? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class PlantNetResult(
+    val score: Double? = null,
+    val species: PlantNetSpecies? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class PlantNetSpecies(
+    val scientificNameWithoutAuthor: String? = null,
+    val scientificName: String? = null,
+    val genus: PlantNetGenus? = null,
+    val family: PlantNetFamily? = null,
+    val commonNames: List<String>? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class PlantNetGenus(
+    val scientificNameWithoutAuthor: String? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class PlantNetFamily(
+    val scientificNameWithoutAuthor: String? = null
+)
+
+// --- Perenual API Models ---
+@JsonClass(generateAdapter = true)
+data class PerenualListResponse(
+    val data: List<PerenualPlant>? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class PerenualPlant(
+    val id: Int? = null,
+    val common_name: String? = null,
+    val scientific_name: List<String>? = null,
+    val cycle: String? = null,
+    val watering: String? = null,
+    val sunlight: List<Any>? = null // Can contain strings or other models
+)
+
+@JsonClass(generateAdapter = true)
+data class PerenualDetail(
+    val id: Int? = null,
+    val common_name: String? = null,
+    val scientific_name: List<String>? = null,
+    val description: String? = null,
+    val watering: String? = null,
+    val sunlight: List<Any>? = null,
+    val family: String? = null,
+    val origin: List<String>? = null,
+    val toxicity: Int? = null,
+    val poisonous_to_pets: Int? = null,
+    val poisonous_to_humans: Int? = null
+)
+
+// --- Trefle API Models ---
+@JsonClass(generateAdapter = true)
+data class TrefleSearchResponse(
+    val data: List<TreflePlant>? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class TreflePlant(
+    val id: Int? = null,
+    val common_name: String? = null,
+    val scientific_name: String? = null,
+    val family: String? = null,
+    val family_common_name: String? = null,
+    val image_url: String? = null
+)
+
+// --- Unified API Match Result ---
+data class ApiIdentifiedPlant(
+    val plantName: String,
+    val scientificName: String,
+    val family: String,
+    val confidence: Double,
+    val origin: String,
+    val habitat: String,
+    val waterNeeds: String,
+    val lightNeeds: String,
+    val growthRate: String,
+    val toxicity: String,
+    val toxicityDetails: String,
+    val description: String,
+    val careWatering: String,
+    val carePruning: String,
+    val careRepotting: String,
+    val careFertilizing: String
+)
+
+object PlantApisService {
+    private const val TAG = "PlantApisService"
+
+    // Keys provided by the user, dynamically resolved via BuildConfig to ensure security segregation
+    private val PLANTNET_API_KEY = com.example.BuildConfig.PLANTNET_API_KEY
+    private val PERENUAL_API_KEY = com.example.BuildConfig.PERENUAL_API_KEY
+    private val TREFLE_API_KEY = com.example.BuildConfig.TREFLE_API_KEY
+
+    private val httpClient = OkHttpClient.Builder()
+        .connectTimeout(30, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .writeTimeout(30, TimeUnit.SECONDS)
+        .build()
+
+    private val moshi = Moshi.Builder()
+        .add(KotlinJsonAdapterFactory())
+        .build()
+
+    /**
+     * 1. CALL PLANTNET API (https://my.plantnet.org/)
+     * Upload image to find corresponding species matches.
+     */
+    fun identifyWithPlantNet(bitmaps: List<Bitmap>, organ: String = "leaf"): PlantNetIdentifyResponse? {
+        try {
+            Log.d(TAG, "Starting Pl@ntNet identification with ${bitmaps.size} images...")
+            if (bitmaps.isEmpty()) return null
+
+            val builder = MultipartBody.Builder().setType(MultipartBody.FORM)
+            for ((index, bitmap) in bitmaps.withIndex()) {
+                val outputStream = ByteArrayOutputStream()
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 80, outputStream)
+                val bytes = outputStream.toByteArray()
+                builder.addFormDataPart(
+                    "images", 
+                    "image_$index.jpg", 
+                    RequestBody.create("image/jpeg".toMediaType(), bytes)
+                )
+                builder.addFormDataPart("organs", organ)
+            }
+            val requestBody = builder.build()
+
+            val url = HttpUrl.Builder()
+                .scheme("https")
+                .host("my.plantnet.org")
+                .addPathSegment("api")
+                .addPathSegment("v1")
+                .addPathSegment("identify")
+                .addPathSegment("all")
+                .addQueryParameter("api-key", PLANTNET_API_KEY)
+                .addQueryParameter("include-common-names", "true")
+                .build()
+
+            val request = Request.Builder()
+                .url(url)
+                .post(requestBody)
+                .build()
+
+            httpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    val errBody = response.body?.string() ?: ""
+                    Log.e(TAG, "Pl@ntNet request failed with code ${response.code}: $errBody")
+                    return null
+                }
+
+                val bodyString = response.body?.string() ?: return null
+                Log.d(TAG, "Pl@ntNet response succeeded: $bodyString")
+                val adapter = moshi.adapter(PlantNetIdentifyResponse::class.java)
+                return adapter.fromJson(bodyString)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Pl@ntNet query exception", e)
+            return null
+        }
+    }
+
+    fun identifyWithPlantNet(bitmap: Bitmap, organ: String = "leaf"): PlantNetIdentifyResponse? {
+        return identifyWithPlantNet(listOf(bitmap), organ)
+    }
+
+    /**
+     * 2. SEARCH SPECIES IN PERENUAL (https://perenual.com/)
+     * Search by scientific name to fetch basic details and a species ID.
+     */
+    fun searchPerenualSpeciesList(query: String): PerenualListResponse? {
+        try {
+            Log.d(TAG, "Searching Perenual list for: $query")
+            val url = HttpUrl.Builder()
+                .scheme("https")
+                .host("perenual.com")
+                .addPathSegment("api")
+                .addPathSegment("species-list")
+                .addQueryParameter("key", PERENUAL_API_KEY)
+                .addQueryParameter("q", query)
+                .build()
+
+            val request = Request.Builder()
+                .url(url)
+                .get()
+                .build()
+
+            httpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    Log.e(TAG, "Perenual list failed code: ${response.code}")
+                    return null
+                }
+                val bodyString = response.body?.string() ?: return null
+                val adapter = moshi.adapter(PerenualListResponse::class.java)
+                return adapter.fromJson(bodyString)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Perenual list exception", e)
+            return null
+        }
+    }
+
+    /**
+     * 3. GET SPECIES DETAILED INFO IN PERENUAL (https://perenual.com/)
+     * Use species ID to get rich descriptions, origins, toxicity, and care requirements.
+     */
+    fun getPerenualDetails(speciesId: Int): PerenualDetail? {
+        try {
+            Log.d(TAG, "Fetching Perenual details for ID: $speciesId")
+            val url = HttpUrl.Builder()
+                .scheme("https")
+                .host("perenual.com")
+                .addPathSegment("api")
+                .addPathSegment("species")
+                .addPathSegment("details")
+                .addPathSegment(speciesId.toString())
+                .addQueryParameter("key", PERENUAL_API_KEY)
+                .build()
+
+            val request = Request.Builder()
+                .url(url)
+                .get()
+                .build()
+
+            httpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    Log.e(TAG, "Perenual details failed code: ${response.code}")
+                    return null
+                }
+                val bodyString = response.body?.string() ?: return null
+                val adapter = moshi.adapter(PerenualDetail::class.java)
+                return adapter.fromJson(bodyString)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Perenual details exception", e)
+            return null
+        }
+    }
+
+    /**
+     * 4. FALLBACK: SEARCH IN TREFLE (https://trefle.io/)
+     * Secondary source if Perenual fails to return descriptive metadata.
+     */
+    fun searchTrefle(query: String): TrefleSearchResponse? {
+        try {
+            Log.d(TAG, "Searching Trefle for: $query")
+            val url = HttpUrl.Builder()
+                .scheme("https")
+                .host("trefle.io")
+                .addPathSegment("api")
+                .addPathSegment("v1")
+                .addPathSegment("plants")
+                .addPathSegment("search")
+                .addQueryParameter("token", TREFLE_API_KEY)
+                .addQueryParameter("q", query)
+                .build()
+
+            val request = Request.Builder()
+                .url(url)
+                .get()
+                .build()
+
+            httpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    Log.e(TAG, "Trefle failed with code: ${response.code}")
+                    return null
+                }
+                val bodyString = response.body?.string() ?: return null
+                val adapter = moshi.adapter(TrefleSearchResponse::class.java)
+                return adapter.fromJson(bodyString)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Trefle list query exception", e)
+            return null
+        }
+    }
+
+    /**
+     * Helper to map raw Perenual/Trefle details into a clean, complete system structure.
+     */
+    fun buildMetadataMatch(
+        scientificName: String,
+        commonName: String,
+        scoreConfidence: Double,
+        perenualData: PerenualPlant? = null,
+        perenualDetails: PerenualDetail? = null,
+        treflePlant: TreflePlant? = null
+    ): ApiIdentifiedPlant {
+        // Resolve Family
+        val family = perenualDetails?.family 
+            ?: treflePlant?.family 
+            ?: "Famille des angiospermes"
+
+        // Resolve Description
+        val description = perenualDetails?.description 
+            ?: "Une merveilleuse plante d'ornement ou sauvage de type $scientificName ($family), appréciée pour son allure distinctive."
+
+        // Resolve Origin
+        val originList = perenualDetails?.origin
+        val origin = if (!originList.isNullOrEmpty()) originList.joinToString(", ") else "Régions tropicales et tempérées"
+
+        // Resolve Sunlight
+        val sunlightList = perenualDetails?.sunlight ?: perenualData?.sunlight
+        val lightNeeds = if (!sunlightList.isNullOrEmpty()) {
+            val combined = sunlightList.joinToString(", ") { it.toString() }
+            translateSunlight(combined)
+        } else {
+            "indirect"
+        }
+
+        // Resolve Watering Needs
+        val wateringRaw = perenualDetails?.watering ?: perenualData?.watering ?: "Average"
+        val waterNeeds = translateWaterNeeds(wateringRaw)
+
+        // Resolve Toxicity
+        val hasToxicity = (perenualDetails?.poisonous_to_pets == 1 || perenualDetails?.poisonous_to_humans == 1 || perenualDetails?.toxicity == 1)
+        val toxicity = if (hasToxicity) "moderate" else "none"
+        val toxicityDetails = if (perenualDetails?.poisonous_to_pets == 1 && perenualDetails.poisonous_to_humans == 1) {
+            "Peut s'avérer toxique à l'ingestion tant pour les humains que pour les animaux domestiques"
+        } else if (perenualDetails?.poisonous_to_pets == 1) {
+            "Toxique pour les animaux domestiques (chiens ou chats)"
+        } else if (hasToxicity) {
+            "Légère sève irritante ou toxique si ingérée en grande quantité"
+        } else {
+            "Généralement considérée non toxique pour l'usage domestique et les animaux"
+        }
+
+        // Translate Cycle (growthRate)
+        val cycleRaw = perenualData?.cycle ?: "Perennial"
+        val growthRate = if (cycleRaw.contains("annual", ignoreCase = true)) "fast" else "moderate"
+
+        // Care instructions
+        val careWatering = when (waterNeeds) {
+            "very_high" -> "Arrosage quotidien fréquent pour maintenir le substrat toujours frais."
+            "high" -> "Arrosez de façon régulière dès que le sol sèche sur le premier centimètre."
+            "moderate" -> "Laissez sécher le terreau sur les 2-3 premiers centimètres avant d'arroser généreusement."
+            else -> "Arrosez de façon très parcimonieuse, laissez le pot sécher intégralement entre deux apports."
+        }
+        val carePruning = "Coupez les feuilles séchées, jaunies ou endommagées pour stimuler une nouvelle végétation vigoureuse."
+        val careRepotting = "Rempotez tous les 1 à 2 ans au printemps, dans un pot d'environ 3 centimètres plus grand doté de trous de drainage."
+        val careFertilizing = "Fertilisez avec un engrais liquide équilibré dilué à moitié une fois par mois du printemps jusqu'à la fin de l'été."
+
+        return ApiIdentifiedPlant(
+            plantName = commonName,
+            scientificName = scientificName,
+            family = family,
+            confidence = scoreConfidence,
+            origin = origin,
+            habitat = "Milieu domestique d'intérieur / Jardin exposé",
+            waterNeeds = waterNeeds,
+            lightNeeds = lightNeeds,
+            growthRate = growthRate,
+            toxicity = toxicity,
+            toxicityDetails = toxicityDetails,
+            description = description,
+            careWatering = careWatering,
+            carePruning = carePruning,
+            careRepotting = careRepotting,
+            careFertilizing = careFertilizing
+        )
+    }
+
+    private fun translateSunlight(raw: String): String {
+        return when {
+            raw.contains("full sun", ignoreCase = true) && raw.contains("part", ignoreCase = true) -> "bright_indirect"
+            raw.contains("full sun", ignoreCase = true) -> "direct"
+            raw.contains("part shad", ignoreCase = true) || raw.contains("part sun", ignoreCase = true) -> "indirect"
+            raw.contains("shad", ignoreCase = true) -> "low"
+            else -> "bright_indirect"
+        }
+    }
+
+    private fun translateWaterNeeds(raw: String): String {
+        return when (raw.lowercase()) {
+            "frequent" -> "high"
+            "average", "regular" -> "moderate"
+            "minimum", "low" -> "low"
+            "none" -> "low"
+            else -> "moderate"
+        }
+    }
+}

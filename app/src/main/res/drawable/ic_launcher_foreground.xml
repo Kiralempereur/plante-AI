@@ -1,0 +1,37 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    
+    <!-- Outer branding circle background for contrast -->
+    <path
+        android:fillColor="#151E18"
+        android:pathData="M54,54m-38,0a38,38 0,1 1,76 0a38,38 0,1 1,-76 0" />
+
+    <!-- Sleek Green Sprout Leaves -->
+    <!-- Left Leaf (Forest Green) -->
+    <path
+        android:fillColor="#1B5E20"
+        android:pathData="M54,54 C40,40 32,54, 48,70 C51,64, 53,58, 54,54 Z" />
+
+    <!-- Right Leaf (Sage Green) -->
+    <path
+        android:fillColor="#81C784"
+        android:pathData="M54,54 C68,40 76,54, 60,70 C57,64, 55,58, 54,54 Z" />
+
+    <!-- Main Center Leaf (Bright Mint/Emerald Green) -->
+    <path
+        android:fillColor="#2E7D32"
+        android:pathData="M54,34 C44,48, 48,68, 54,77 C60,68, 64,48, 54,34 Z" />
+
+    <!-- Inner Vein Line (Soft light highlight) -->
+    <path
+        android:fillColor="#A5D6A7"
+        android:pathData="M54,34 C53.5,45, 53,60, 54,77 L54,34 Z" />
+
+    <!-- Small glowing bud representing diagnostics and life -->
+    <path
+        android:fillColor="#E8F5E9"
+        android:pathData="M54,48 C55.38,48, 56.5,46.88, 56.5,45.5 C56.5,44.12, 55.38,43, 54,43 C52.62,43, 51.5,44.12, 51.5,45.5 C51.5,46.88, 52.62,48, 54,48 Z" />
+</vector>

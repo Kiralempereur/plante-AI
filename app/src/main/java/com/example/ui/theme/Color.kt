@@ -1,0 +1,32 @@
+package com.example.ui.theme
+
+import androidx.compose.ui.graphics.Color
+
+// Light Theme Botanical Colors
+val BotanicalGreen80 = Color(0xFF1B6B3A)
+val MintyGreenGrey80 = Color(0xFFE2F0E7)
+val SoftTeal80 = Color(0xFF1D6B5A)
+
+val BotanicalGreen40 = Color(0xFF114224)
+val MintyGreenGrey40 = Color(0xFF2E3B33)
+val SoftTeal40 = Color(0xFF113E34)
+
+// Direct Branding Colors
+val BrandGreenPrimary = Color(0xFF1B6B3A)
+val BrandGreenContainer = Color(0xFFB7F1CA)
+val BrandGreenSecondary = Color(0xFF3D6B4F)
+val BrandGreenTertiary = Color(0xFF1D5D4E)
+
+val BrandDarkBg = Color(0xFF0C130E)
+val BrandDarkSurface = Color(0xFF121B15)
+
+val BrandLightBg = Color(0xFFF3FAF5)
+val BrandLightSurface = Color(0xFFFFFFFF)
+
+// Diagnostic semantic colors
+val HealthExcellent = Color(0xFF2E7D32)
+val HealthGood = Color(0xFF558B2F)
+val HealthWarning = Color(0xFFF57F17)
+val HealthCritical = Color(0xFFBF360C)
+val HealthUnknown = Color(0xFF546E7A)
+
