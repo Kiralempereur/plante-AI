@@ -1,8 +1,11 @@
 package com.example.ui.util
 
+import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
+import com.example.R
 
 data class SamplePlantPreset(
     val name: String,
@@ -12,6 +15,29 @@ data class SamplePlantPreset(
 )
 
 object SamplePlants {
+
+    /** Real bundled photo used for each botanical sample preset. */
+    fun imageResForType(type: String): Int = when (type) {
+        "healthy" -> R.drawable.sample_monstera
+        "withered" -> R.drawable.sample_ficus
+        "diseased" -> R.drawable.sample_basil
+        else -> R.drawable.sample_generic
+    }
+
+    /**
+     * Loads the real bundled photo for a preset so the analysis card shows an
+     * actual plant instead of a drawn glyph. Falls back to the synthetic drawing
+     * if decoding ever fails.
+     */
+    fun loadPresetBitmap(context: Context, type: String): Bitmap {
+        return try {
+            BitmapFactory.decodeResource(context.resources, imageResForType(type))
+                ?: generatePlantBitmap(type)
+        } catch (e: Exception) {
+            generatePlantBitmap(type)
+        }
+    }
+
     val presets = listOf(
         SamplePlantPreset(
             name = "Monstera Adansonii (Sain)",

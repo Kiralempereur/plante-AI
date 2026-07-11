@@ -15,7 +15,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -28,6 +27,7 @@ import com.example.ui.theme.BrandGreenPrimary
 import com.example.ui.theme.BrandDarkBg
 import com.example.ui.theme.BrandDarkSurface
 import com.example.ui.theme.BrandLightBg
+import com.example.ui.components.LeafXrayScanAnimation
 import com.example.ui.viewmodel.PlantiaViewModel
 import kotlinx.coroutines.delay
 
@@ -38,6 +38,17 @@ fun AnalysisLoadingScreen(
 ) {
     val error by viewModel.error.collectAsState()
     val isDarkTheme by viewModel.isDarkTheme.collectAsState()
+    val isLoading by viewModel.isLoading.collectAsState()
+
+    // Orphan-guard: if this screen is shown without an analysis actually running
+    // (e.g. it was restored when tapping the Scanner tab again), leave right away
+    // instead of displaying a loader that would never complete.
+    LaunchedEffect(Unit) {
+        delay(700)
+        if (!isLoading && error == null) {
+            onNavigateBack()
+        }
+    }
 
     // Adaptive canvas color mapping
     val canvasBg = if (isDarkTheme) BrandDarkBg else BrandLightBg
@@ -45,29 +56,6 @@ fun AnalysisLoadingScreen(
     val textPrimary = if (isDarkTheme) Color.White else Color.Black
     val textSecondary = if (isDarkTheme) Color.White.copy(alpha = 0.6f) else Color.Gray
     
-    // Core loader rotation
-    val infiniteTransition = rememberInfiniteTransition(label = "cinematicInfinite")
-    val rotation by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2500, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "coreRotation"
-    )
-
-    // Cinematic organic breathing/pulsing factor
-    val scalePulse by infiniteTransition.animateFloat(
-        initialValue = 0.94f,
-        targetValue = 1.06f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1200, easing = EaseInOutSine),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "breathingScale"
-    )
-
     // Interactive custom real-time incremental progress counter (0 - 100%)
     var progressNumber by remember { mutableIntStateOf(0) }
     LaunchedEffect(key1 = true) {
@@ -158,58 +146,31 @@ fun AnalysisLoadingScreen(
             verticalArrangement = Arrangement.Center,
             modifier = Modifier.padding(32.dp)
         ) {
-            // Cinematic Concentric Pulsing Rings & Rotators
+            // Bio-luminescent leaf X-ray scan hero
             Box(
-                modifier = Modifier.size(240.dp),
+                modifier = Modifier.size(270.dp),
                 contentAlignment = Alignment.Center
             ) {
-                // Ring 1: Massive soft glow pulse
-                Box(
-                    modifier = Modifier
-                        .size(200.dp * scalePulse)
-                        .clip(CircleShape)
-                        .background(BrandGreenPrimary.copy(alpha = if (isDarkTheme) 0.05f else 0.08f))
-                        .border(1.dp, BrandGreenPrimary.copy(alpha = if (isDarkTheme) 0.12f else 0.18f), CircleShape)
+                LeafXrayScanAnimation(
+                    modifier = Modifier.fillMaxSize(),
+                    accent = if (isDarkTheme) Color(0xFF5EEAD4) else BrandGreenPrimary
                 )
 
-                // Ring 2: Core medium scanning pulse
+                // Live progress readout, docked at the base of the leaf
                 Box(
                     modifier = Modifier
-                        .size(150.dp * (scalePulse * 0.96f))
-                        .clip(CircleShape)
-                        .background(BrandGreenPrimary.copy(alpha = if (isDarkTheme) 0.12f else 0.16f))
-                        .border(1.5.dp, BrandGreenPrimary.copy(alpha = if (isDarkTheme) 0.25f else 0.35f), CircleShape)
-                )
-
-                // Central high-tech tactile core
-                Box(
-                    modifier = Modifier
-                        .size(100.dp)
-                        .clip(CircleShape)
-                        .background(surfaceBg)
-                        .border(2.dp, BrandGreenPrimary, CircleShape),
-                    contentAlignment = Alignment.Center
+                        .align(Alignment.BottomCenter)
+                        .clip(RoundedCornerShape(100.dp))
+                        .background(surfaceBg.copy(alpha = 0.88f))
+                        .border(1.dp, BrandGreenPrimary.copy(alpha = 0.4f), RoundedCornerShape(100.dp))
+                        .padding(horizontal = 16.dp, vertical = 5.dp)
                 ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Spa,
-                            contentDescription = "Rotating diagnostic leaf core",
-                            tint = BrandGreenPrimary,
-                            modifier = Modifier
-                                .size(32.dp)
-                                .rotate(rotation)
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "$progressNumber%",
-                            color = BrandGreenPrimary,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Black
-                        )
-                    }
+                    Text(
+                        text = "$progressNumber%",
+                        color = if (isDarkTheme) Color(0xFF5EEAD4) else BrandGreenPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Black
+                    )
                 }
             }
 

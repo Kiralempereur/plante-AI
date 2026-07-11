@@ -1,12 +1,15 @@
 package com.example.ui.screens
 
 import android.widget.Toast
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Spring
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -15,15 +18,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.billing.PlantiaBilling
+import com.example.data.billing.PremiumPlan
 import com.example.ui.theme.*
 import com.example.ui.viewmodel.PlantiaViewModel
 
@@ -34,19 +38,17 @@ fun PremiumScreen(
 ) {
     val context = LocalContext.current
     val isPremium by viewModel.isPremium.collectAsState()
-    
-    var isAnnualSelection by remember { mutableStateOf(true) }
-    var showCheckoutModal by remember { mutableStateOf(false) }
 
-    val computedPrice = if (isAnnualSelection) "34,99 €/an" else "4,99 €/mois"
-    val computedSavingTag = if (isAnnualSelection) "Économisez 40% (2,91 €/mois)" else null
+    var selectedPlanId by remember { mutableStateOf(PlantiaBilling.defaultPlan.id) }
+    val selectedPlan = PlantiaBilling.byId(selectedPlanId)
+    var showCheckoutModal by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        // App Nav Bar
+        // Top bar
         Row(
             modifier = Modifier
                 .statusBarsPadding()
@@ -57,307 +59,137 @@ fun PremiumScreen(
         ) {
             IconButton(
                 onClick = onNavigateBack,
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(Color.White)
+                modifier = Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surface)
             ) {
-                Icon(Icons.Rounded.ArrowBack, contentDescription = "Retour", tint = BrandGreenPrimary)
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Retour", tint = BrandGreenNeon)
             }
-
-            Text(
-                text = "Plantia Premium",
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-                color = BrandGreenPrimary
-            )
-
-            IconButton(
-                onClick = {},
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(Color.White)
-            ) {
-                Icon(Icons.Rounded.Star, contentDescription = "Premium info", tint = Color(0xFFFFBF00))
-            }
+            Text("Plantia Premium", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+            Box(Modifier.size(44.dp))
         }
 
-        // Scrollable content elements
         Column(
             modifier = Modifier
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
         ) {
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(Modifier.height(6.dp))
 
-            // Visually appealing promotional hero banner with Linear Gradients
+            // ---------- Hero ----------
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
+                    .clip(RoundedCornerShape(28.dp))
                     .background(
-                        Brush.linearGradient(
-                            colors = listOf(BrandGreenPrimary, SoftTeal80, BrandGreenTertiary)
-                        )
+                        Brush.linearGradient(listOf(BrandGreenVivid, BrandGreenTertiary, BrandSky.copy(alpha = 0.55f)))
                     )
                     .padding(24.dp)
             ) {
-                Column(horizontalAlignment = Alignment.Start) {
+                Column {
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(100.dp))
-                            .background(Color.White.copy(alpha = 0.2f))
-                            .padding(horizontal = 12.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            text = "OFFRE SPÉCIALE DES COMPAGNONS",
-                            color = Color.White,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                    }
-                    
-                    Spacer(modifier = Modifier.height(16.dp))
-
+                            .size(58.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(Brush.linearGradient(listOf(BrandLime, BrandGold))),
+                        contentAlignment = Alignment.Center
+                    ) { Icon(Icons.Rounded.WorkspacePremium, contentDescription = null, tint = Color(0xFF04120C), modifier = Modifier.size(30.dp)) }
+                    Spacer(Modifier.height(16.dp))
                     Text(
-                        text = "Libérez la pleine intelligence de vos plantes",
-                        color = Color.White,
-                        fontSize = 26.sp,
-                        fontWeight = FontWeight.Bold,
-                        lineHeight = 32.sp
+                        "Toute l'intelligence de vos plantes, sans limite",
+                        color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 30.sp
                     )
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
+                    Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "Analyses illimitées par IA, exports PDF certifiés, chatbot horticole 24h/24, et suivi de croissance.",
-                        color = Color.White.copy(alpha = 0.85f),
-                        fontSize = 13.sp,
-                        lineHeight = 18.sp
+                        "Analyses illimitées, diagnostics sanitaires complets, assistant botaniste, rappels intelligents et exports PDF.",
+                        color = Color.White.copy(alpha = 0.9f), fontSize = 13.sp, lineHeight = 18.sp
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(Modifier.height(22.dp))
 
-            // Features Comparison block segment
+            // ---------- Benefits ----------
+            Text("Inclus dans Premium", color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(10.dp))
+            GlassColumn {
+                FeatureRow("Scans illimités", "Diagnostic sanitaire complet à chaque analyse")
+                FeatureDivider()
+                FeatureRow("Assistant botaniste 24/7", "Conseils personnalisés en illimité")
+                FeatureDivider()
+                FeatureRow("Suivi & rappels d'entretien", "Ne ratez plus jamais un arrosage")
+                FeatureDivider()
+                FeatureRow("Exports PDF & sans publicité", "Fiches élégantes à partager ou imprimer")
+            }
+
+            Spacer(Modifier.height(24.dp))
+
+            // ---------- Plans ----------
+            Text("Choisissez votre formule", color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(12.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                PlantiaBilling.plans.forEach { plan ->
+                    PlanRow(
+                        plan = plan,
+                        selected = plan.id == selectedPlanId,
+                        onSelect = { selectedPlanId = plan.id }
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(14.dp))
             Text(
-                text = "Pourquoi passer à Plantia Premium ?",
-                color = BrandGreenPrimary,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.fillMaxWidth(),
-                textAlign = TextAlign.Start
+                text = if (selectedPlan.trialDays > 0)
+                    "Essai gratuit de ${selectedPlan.trialDays} jours, puis ${selectedPlan.priceLabel} ${selectedPlan.periodLabel}. Annulable à tout moment."
+                else
+                    "Paiement unique de ${selectedPlan.priceLabel}. Accès à vie, sans abonnement.",
+                color = Color.Gray, fontSize = 11.5.sp, textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)
             )
 
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                ComparisonRowItem(text = "Scans de plantes illimités par IA", freeSupport = "5 / jour", premiumSupport = "Illimité")
-                ComparisonRowItem(text = "Analyse approfondie du feuillage (Gemini HD)", freeSupport = "Standard", premiumSupport = "HD Pro")
-                ComparisonRowItem(text = "Chatbot horticole conseils 24h/24", freeSupport = "Indisponible", premiumSupport = "Accès Complet")
-                ComparisonRowItem(text = "Exportation de rapports PDF horticoles", freeSupport = "Indisponible", premiumSupport = "Inclus")
-                ComparisonRowItem(text = "Suivi de croissance & Rappels arrosage", freeSupport = "Indisponible", premiumSupport = "Inclus")
-            }
-
-            Spacer(modifier = Modifier.height(32.dp))
-
-            // Billing model plan selections with Toggle
-            Card(
-                colors = CardDefaults.cardColors(containerColor = Color.White),
-                shape = RoundedCornerShape(20.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(20.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        text = "Choisissez votre formule",
-                        color = BrandGreenPrimary,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    // Simulated sliding toggle options
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(100.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
-                            .padding(4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Button(
-                            onClick = { isAnnualSelection = false },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (!isAnnualSelection) Color.White else Color.Transparent,
-                                contentColor = if (!isAnnualSelection) BrandGreenPrimary else Color.Gray
-                            ),
-                            shape = RoundedCornerShape(100.dp),
-                            elevation = ButtonDefaults.buttonElevation(defaultElevation = if (!isAnnualSelection) 2.dp else 0.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text("Mensuel", fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                        }
-
-                        Button(
-                            onClick = { isAnnualSelection = true },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (isAnnualSelection) Color.White else Color.Transparent,
-                                contentColor = if (isAnnualSelection) BrandGreenPrimary else Color.Gray
-                            ),
-                            shape = RoundedCornerShape(100.dp),
-                            elevation = ButtonDefaults.buttonElevation(defaultElevation = if (isAnnualSelection) 2.dp else 0.dp),
-                            modifier = Modifier.weight(1.3f).testTag("select_annual_button")
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("Annuel", fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .background(BrandGreenPrimary)
-                                        .padding(horizontal = 4.dp, vertical = 2.dp)
-                                ) {
-                                    Text("-40%", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold)
-                                }
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(20.dp))
-
-                    Text(
-                        text = computedPrice,
-                        fontSize = 32.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = BrandGreenPrimary,
-                        fontFamily = FontFamily.SansSerif
-                    )
-
-                    computedSavingTag?.let { tag ->
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = tag,
-                            color = HealthExcellent,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "Essai gratuit de 7 jours, puis renouvelable. Annulation en un clic.",
-                        color = Color.Gray,
-                        fontSize = 11.sp,
-                        textAlign = TextAlign.Center
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(24.dp))
-
-            // Social Proof customer feedback ratings
-            Text(
-                text = "Ce qu'en disent les botanistes ⭐",
-                color = BrandGreenPrimary,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(bottom = 12.dp)
-            )
-
-            Card(
-                colors = CardDefaults.cardColors(containerColor = Color.White),
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 120.dp)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Audrey M. — Passionnée d'aracées",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = BrandGreenPrimary
-                        )
-                        Row {
-                            repeat(5) {
-                                Icon(Icons.Rounded.Star, contentDescription = "Star", tint = Color(0xFFFFBF00), modifier = Modifier.size(14.dp))
-                            }
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "« Plantia a sauvé mon Ficus. Grâce aux diagnostics précis de l'IA et au chatbot horticole hyper réactif, je sais exactement comment adapter mes arrosages. »",
-                        fontSize = 12.sp,
-                        color = Color.Black.copy(alpha = 0.7f),
-                        fontStyle = FontStyle.Italic,
-                        lineHeight = 16.sp
-                    )
-                }
-            }
+            Spacer(Modifier.height(120.dp))
         }
 
-        // Checkout Trigger Footer Bar
+        // ---------- Sticky CTA ----------
         Surface(
-            tonalElevation = 8.dp,
-            shadowElevation = 16.dp,
-            color = Color.White,
+            tonalElevation = 8.dp, shadowElevation = 18.dp,
+            color = MaterialTheme.colorScheme.surface,
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
-                modifier = Modifier
-                    .navigationBarsPadding()
-                    .fillMaxWidth()
-                    .padding(16.dp),
+                modifier = Modifier.navigationBarsPadding().fillMaxWidth().padding(16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 if (isPremium) {
                     Button(
                         onClick = {
                             viewModel.setPremium(false)
-                            Toast.makeText(context, "Abonnement Premium désactivé (Simulateur)", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, "Abonnement désactivé (mode test).", Toast.LENGTH_SHORT).show()
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = Color.Gray),
                         shape = RoundedCornerShape(100.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Résilier l'abonnement Premium", color = Color.White, fontWeight = FontWeight.Bold)
-                    }
+                        modifier = Modifier.fillMaxWidth().height(52.dp)
+                    ) { Text("Gérer / résilier l'abonnement", color = Color.White, fontWeight = FontWeight.Bold) }
                 } else {
                     Button(
                         onClick = { showCheckoutModal = true },
-                        colors = ButtonDefaults.buttonColors(containerColor = BrandGreenPrimary),
                         shape = RoundedCornerShape(100.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(56.dp)
-                            .testTag("subscribe_cta_button")
+                        colors = ButtonDefaults.buttonColors(containerColor = BrandGreenVivid),
+                        modifier = Modifier.fillMaxWidth().height(56.dp).testTag("subscribe_cta_button")
                     ) {
                         Text(
-                            text = "Commencer l'essai gratuit de 7 jours",
-                            color = Color.White,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.ExtraBold
+                            text = if (selectedPlan.trialDays > 0)
+                                "Commencer l'essai gratuit de ${selectedPlan.trialDays} jours"
+                            else "Débloquer à vie · ${selectedPlan.priceLabel}",
+                            color = Color(0xFF04120C), fontSize = 15.sp, fontWeight = FontWeight.ExtraBold
                         )
                     }
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "Restauration d'achat | Mentions légales",
-                        color = Color.Gray,
-                        fontSize = 11.sp,
+                        "Restaurer un achat  ·  Conditions",
+                        color = Color.Gray, fontSize = 11.sp,
                         style = LocalTextStyle.current.copy(textDecoration = TextDecoration.Underline),
                         modifier = Modifier.clickable {
-                            viewModel.setPremium(true)
-                            Toast.makeText(context, "Premium activé par restauration d'achat !", Toast.LENGTH_LONG).show()
+                            Toast.makeText(context, "Aucun achat précédent à restaurer sur ce compte.", Toast.LENGTH_LONG).show()
                         }
                     )
                 }
@@ -365,99 +197,128 @@ fun PremiumScreen(
         }
     }
 
-    // Success Checkout Confirmation Sheet
     if (showCheckoutModal) {
         AlertDialog(
             onDismissRequest = { showCheckoutModal = false },
-            icon = { Icon(Icons.Rounded.VerifiedUser, contentDescription = "Success billing confirmation icon", tint = BrandGreenPrimary, modifier = Modifier.size(48.dp)) },
-            title = {
-                Text(
-                    text = "Abonnement souscrit !",
-                    fontWeight = FontWeight.Bold,
-                    color = BrandGreenPrimary,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            },
+            icon = { Icon(Icons.Rounded.VerifiedUser, contentDescription = null, tint = BrandGreenVivid, modifier = Modifier.size(48.dp)) },
+            title = { Text("Bienvenue chez Premium !", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
             text = {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        text = "Félicitations ! Vous êtes désormais membre Plantia Premium.",
-                        fontSize = 14.sp,
-                        textAlign = TextAlign.Center,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.Black.copy(alpha = 0.8f)
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                        text = "Vous bénéficiez d'analyses illimitées par Gemini, du chatbot horticole complet et d'exports PDF.",
-                        fontSize = 12.sp,
-                        textAlign = TextAlign.Center,
-                        color = Color.Gray
-                    )
-                }
+                Text(
+                    "Formule ${selectedPlan.title} activée. Vous profitez désormais des analyses illimitées, de l'assistant botaniste et des exports PDF.",
+                    fontSize = 13.sp, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
+                )
             },
             confirmButton = {
                 Button(
                     onClick = {
+                        // Production: BillingManager.purchase(selectedPlan) then grant on success.
                         viewModel.setPremium(true)
                         showCheckoutModal = false
                         onNavigateBack()
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = BrandGreenPrimary),
+                    colors = ButtonDefaults.buttonColors(containerColor = BrandGreenVivid),
                     modifier = Modifier.testTag("confirm_checkout_success")
-                ) {
-                    Text("Super, Merci !")
-                }
+                ) { Text("Génial, merci !", color = Color(0xFF04120C), fontWeight = FontWeight.Bold) }
             },
-            containerColor = Color.White,
+            containerColor = MaterialTheme.colorScheme.surface,
             shape = RoundedCornerShape(24.dp)
         )
     }
 }
 
 @Composable
-fun ComparisonRowItem(
-    text: String,
-    freeSupport: String,
-    premiumSupport: String
-) {
-    Row(
+private fun PlanRow(plan: PremiumPlan, selected: Boolean, onSelect: () -> Unit) {
+    val scale by animateFloatAsState(
+        targetValue = if (selected) 1f else 0.985f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
+        label = "planScale"
+    )
+    val border = if (selected) BrandGreenNeon else GlassStroke
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .graphicsScale(scale)
+            .clip(RoundedCornerShape(22.dp))
+            .background(if (selected) BrandGreenVivid.copy(alpha = 0.14f) else GlassFill)
+            .border(if (selected) 2.dp else 1.dp, border, RoundedCornerShape(22.dp))
+            .clickable(onClick = onSelect)
+            .testTag(if (plan.id == "annual") "select_annual_button" else "select_${plan.id}_button")
+            .padding(16.dp),
     ) {
-        Icon(
-            imageVector = Icons.Rounded.CheckCircle,
-            contentDescription = "Compare support bullet",
-            tint = BrandGreenPrimary,
-            modifier = Modifier.size(16.dp)
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(
-            text = text,
-            color = Color.Black.copy(alpha = 0.75f),
-            fontSize = 13.sp,
-            modifier = Modifier.weight(1.8f)
-        )
-        Text(
-            text = freeSupport,
-            color = Color.Gray,
-            fontSize = 12.sp,
-            modifier = Modifier.weight(0.7f),
-            textAlign = TextAlign.End
-        )
-        Text(
-            text = premiumSupport,
-            color = BrandGreenPrimary,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.weight(0.9f),
-            textAlign = TextAlign.End
-        )
+        if (plan.isBestValue) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .clip(RoundedCornerShape(bottomStart = 12.dp, topEnd = 8.dp))
+                    .background(BrandGreenNeon)
+                    .padding(horizontal = 10.dp, vertical = 3.dp)
+            ) { Text("POPULAIRE", color = Color(0xFF04120C), fontSize = 9.sp, fontWeight = FontWeight.ExtraBold) }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            // Selection indicator
+            Box(
+                modifier = Modifier
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .border(2.dp, if (selected) BrandGreenNeon else Color.Gray, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                if (selected) Box(Modifier.size(12.dp).clip(CircleShape).background(BrandGreenNeon))
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(plan.title, color = MaterialTheme.colorScheme.onSurface, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                plan.perMonthLabel?.let {
+                    Text(it, color = BrandGreenNeon, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Text(plan.priceLabel, color = MaterialTheme.colorScheme.onSurface, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
+                Text(plan.periodLabel, color = Color.Gray, fontSize = 10.5.sp)
+                plan.savingsLabel?.let {
+                    Spacer(Modifier.height(2.dp))
+                    Box(
+                        modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(BrandGreenVivid).padding(horizontal = 6.dp, vertical = 1.dp)
+                    ) { Text(it, color = Color(0xFF04120C), fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold) }
+                }
+            }
+        }
     }
 }
+
+@Composable
+private fun GlassColumn(content: @Composable ColumnScope.() -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(GlassFill)
+            .border(1.dp, GlassStroke, RoundedCornerShape(22.dp))
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        content = content
+    )
+}
+
+@Composable
+private fun FeatureRow(title: String, subtitle: String) {
+    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier.size(30.dp).clip(CircleShape).background(BrandGreenVivid.copy(alpha = 0.16f)),
+            contentAlignment = Alignment.Center
+        ) { Icon(Icons.Rounded.Check, contentDescription = null, tint = BrandGreenNeon, modifier = Modifier.size(18.dp)) }
+        Spacer(Modifier.width(12.dp))
+        Column {
+            Text(title, color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Text(subtitle, color = Color.Gray, fontSize = 11.5.sp)
+        }
+    }
+}
+
+@Composable
+private fun FeatureDivider() {
+    HorizontalDivider(color = GlassStroke, thickness = 1.dp)
+}
+
+/** Small helper so a plain Box can scale without importing graphicsLayer everywhere. */
+private fun Modifier.graphicsScale(scale: Float): Modifier =
+    this.then(Modifier.graphicsLayer(scaleX = scale, scaleY = scale))

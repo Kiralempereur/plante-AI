@@ -1,0 +1,6 @@
+{
+  "//": "Force VS Code's Java/Gradle tooling to use the project's Gradle wrapper (9.3.1) instead of a bundled Gradle (8.9), which caused: 'Minimum supported Gradle version is 9.3.1. Current version is 8.9.'",
+  "java.import.gradle.enabled": true,
+  "java.import.gradle.wrapper.enabled": true,
+  "java.configuration.updateBuildConfiguration": "automatic"
+}

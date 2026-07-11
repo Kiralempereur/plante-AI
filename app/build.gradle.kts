@@ -20,31 +20,43 @@ android {
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
+  // A release keystore is only wired up when its environment variables are set
+  // (KEYSTORE_PATH / STORE_PASSWORD / KEY_PASSWORD). This lets anyone build a
+  // debug APK — and even a release APK — without first creating a keystore.
+  val releaseKeystorePath = System.getenv("KEYSTORE_PATH")
+  val hasReleaseKeystore = releaseKeystorePath != null && file(releaseKeystorePath).exists()
+
   signingConfigs {
-    create("release") {
-      val keystorePath = System.getenv("KEYSTORE_PATH") ?: "${rootDir}/my-upload-key.jks"
-      storeFile = file(keystorePath)
-      storePassword = System.getenv("STORE_PASSWORD")
-      keyAlias = "upload"
-      keyPassword = System.getenv("KEY_PASSWORD")
-    }
-    create("debugConfig") {
-      storeFile = file("${rootDir}/debug.keystore")
-      storePassword = "android"
-      keyAlias = "androiddebugkey"
-      keyPassword = "android"
+    if (hasReleaseKeystore) {
+      create("release") {
+        storeFile = file(releaseKeystorePath!!)
+        storePassword = System.getenv("STORE_PASSWORD")
+        keyAlias = System.getenv("KEY_ALIAS") ?: "upload"
+        keyPassword = System.getenv("KEY_PASSWORD")
+      }
     }
   }
 
   buildTypes {
     release {
       isCrunchPngs = false
-      isMinifyEnabled = false
+      // R8 full mode: shrink + obfuscate the code and strip unused resources so the
+      // shipped APK is hard to decompile/analyse (class, method and field names are
+      // renamed; dead code removed). Keep rules live in proguard-rules.pro.
+      isMinifyEnabled = true
+      isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-      signingConfig = signingConfigs.getByName("release")
+      // Sign with the real upload key when it is available, otherwise fall back
+      // to the auto-generated debug key so `assembleRelease` never hard-fails.
+      signingConfig = if (hasReleaseKeystore) {
+        signingConfigs.getByName("release")
+      } else {
+        signingConfigs.getByName("debug")
+      }
     }
     debug {
-      signingConfig = signingConfigs.getByName("debugConfig")
+      // Uses the default debug keystore Android generates automatically —
+      // no manual debug.keystore file required.
     }
   }
   compileOptions {

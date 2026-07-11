@@ -35,7 +35,67 @@ data class PlantAnalysis(
     val analyzedAt: Long = System.currentTimeMillis(),
     val imageUrl: String? = null,
     val isFavorite: Boolean = false,
-    val ecosystemImagesJson: String = "[]"
+    val ecosystemImagesJson: String = "[]",
+    // Learning / feedback fields
+    val isUserCorrected: Boolean = false,
+    val correctionNote: String = "",
+    val verificationStatus: String = "none", // none, pending, confirmed, unconfirmed
+    // --- Reliability & explainability fields (v4) ---
+    // Ranked alternative species with confidence %, serialized List<PlantCandidate>.
+    // Lets the UI show "plusieurs espèces plausibles" instead of a single guess.
+    val candidatesJson: String = "[]",
+    // How sure we are of the identification: "high", "medium", "low".
+    val identificationCertainty: String = "high",
+    // Per-criterion vitality breakdown, serialized List<VitalityCriterion>. This is
+    // what makes the health score explainable and justified point by point.
+    val vitalityBreakdownJson: String = "[]",
+    // One-paragraph justification of the overall vitality score.
+    val vitalitySummary: String = "",
+    // Which organ pipeline produced this analysis (leaf, flower, fruit, bark, seed, stem, root).
+    val analyzedOrgan: String = "leaf"
+)
+
+/**
+ * A plausible identification hypothesis with its confidence (0-100). The first
+ * element is the retained species; the rest are alternatives shown to the user.
+ */
+data class PlantCandidate(
+    val plantName: String,
+    val scientificName: String,
+    val confidence: Double
+)
+
+/**
+ * One observable health criterion (leaf color, spots, yellowing, drying, disease,
+ * pests, flowers, fruits, bark, foliage density, general vigor…). [score] is the
+ * health contribution for that aspect on a 0-100 scale (100 = perfect, 0 = severely
+ * compromised). [applicable] is false when the criterion cannot be observed (e.g. no
+ * fruit present) and is then excluded from the weighted average.
+ */
+data class VitalityCriterion(
+    val key: String,
+    val label: String,
+    val score: Int,
+    val weight: Double,
+    val applicable: Boolean,
+    val note: String
+)
+
+/**
+ * A user-submitted correction, kept so the app "remembers": the next time a scan
+ * yields the same (wrong) [originalKey] species, the correction is applied
+ * automatically. [verified] records whether a background botanical lookup later
+ * confirmed the user's name.
+ */
+@Entity(tableName = "plant_corrections")
+data class PlantCorrection(
+    @PrimaryKey val id: String,
+    val originalKey: String,              // lowercased scientific name that was wrong
+    val correctedName: String,
+    val correctedScientificName: String,
+    val note: String = "",
+    val verified: Boolean = false,
+    val createdAt: Long = System.currentTimeMillis()
 )
 
 data class DetectedProblem(

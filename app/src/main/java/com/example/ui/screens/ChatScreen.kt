@@ -80,7 +80,7 @@ fun ChatScreen(
                                 text = "Assistant Plantia",
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = BrandGreenPrimary
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
                                 text = if (isChatLoading) "Plantia réfléchit..." else "En ligne",
@@ -248,19 +248,19 @@ fun ChatScreen(
                         contentAlignment = if (isBot) Alignment.CenterStart else Alignment.CenterEnd
                     ) {
                         Surface(
-                            color = if (isBot) MaterialTheme.colorScheme.surface else BrandGreenPrimary,
+                            color = if (isBot) MaterialTheme.colorScheme.surface else BrandGreenVivid,
                             shape = RoundedCornerShape(
-                                topStart = 16.dp,
-                                topEnd = 16.dp,
-                                bottomStart = if (isBot) 0.dp else 16.dp,
-                                bottomEnd = if (isBot) 16.dp else 0.dp
+                                topStart = 18.dp,
+                                topEnd = 18.dp,
+                                bottomStart = if (isBot) 4.dp else 18.dp,
+                                bottomEnd = if (isBot) 18.dp else 4.dp
                             ),
                             tonalElevation = if (isBot) 2.dp else 0.dp,
                             modifier = Modifier.widthIn(max = 280.dp)
                         ) {
                             Text(
                                 text = formatChatText(text),
-                                color = if (isBot) MaterialTheme.colorScheme.onSurface else Color.White,
+                                color = if (isBot) MaterialTheme.colorScheme.onSurface else Color(0xFF04120C),
                                 fontSize = 14.sp,
                                 modifier = Modifier.padding(12.dp),
                                 lineHeight = 18.sp
@@ -320,8 +320,8 @@ fun ChatScreen(
                             }
                         },
                         colors = IconButtonDefaults.iconButtonColors(
-                            containerColor = BrandGreenPrimary,
-                            contentColor = Color.White
+                            containerColor = BrandGreenVivid,
+                            contentColor = Color(0xFF04120C)
                         ),
                         enabled = textInput.isNotBlank(),
                         modifier = Modifier

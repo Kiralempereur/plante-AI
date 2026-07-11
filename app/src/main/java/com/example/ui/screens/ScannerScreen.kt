@@ -5,7 +5,6 @@ import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.activity.result.launch
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
@@ -27,9 +26,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
 import android.content.Context
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -38,10 +40,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
 import com.example.ui.theme.*
 import com.example.ui.util.SamplePlants
 import com.example.ui.viewmodel.PlantiaViewModel
@@ -72,23 +79,40 @@ fun ScannerScreen(
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
-    
+    val haptic = LocalHapticFeedback.current
+
     // Core permission handler
     val cameraPermissionState = rememberPermissionState(android.Manifest.permission.CAMERA)
 
-    var selectedOrgan by remember { mutableStateOf("leaf") }
+    // Scanner working state is hoisted in the ViewModel so it survives leaving
+    // and returning to the tab: imported photos are never lost and no analysis
+    // is ever auto-triggered on return.
+    val selectedOrgan by viewModel.scannerOrgan.collectAsState()
+    val capturedBitmaps by viewModel.scannerImages.collectAsState()
+
     var isFlashEnabled by remember { mutableStateOf(false) }
     var showManualDialog by remember { mutableStateOf(false) }
     var manualQueryName by remember { mutableStateOf("") }
-    
-    // Multiple photos capacity (1 to 4 photos max)
-    var capturedBitmaps by remember { mutableStateOf(emptyList<Bitmap>()) }
     var isOnline by remember { mutableStateOf(isNetworkAvailable(context)) }
-    
-    LaunchedEffect(Unit) {
-        while (true) {
+
+    // React to connectivity changes via a system callback instead of polling —
+    // instant, and it doesn't keep a coroutine spinning every 3 seconds.
+    DisposableEffect(context) {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) { isOnline = true }
+            override fun onLost(network: Network) { isOnline = isNetworkAvailable(context) }
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                isOnline = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            }
+        }
+        try {
+            cm?.registerDefaultNetworkCallback(callback)
+        } catch (e: Exception) {
             isOnline = isNetworkAvailable(context)
-            kotlinx.coroutines.delay(3000)
+        }
+        onDispose {
+            try { cm?.unregisterNetworkCallback(callback) } catch (e: Exception) {}
         }
     }
     
@@ -105,11 +129,11 @@ fun ScannerScreen(
     )
 
     fun addBitmap(bitmap: Bitmap) {
-        if (capturedBitmaps.size >= 4) {
-            Toast.makeText(context, "Limite de 4 photos maximum atteinte pour l'analyse horticole.", Toast.LENGTH_SHORT).show()
+        val added = viewModel.addScannerImage(bitmap)
+        if (!added) {
+            Toast.makeText(context, "Limite de ${viewModel.maxScannerImages} photos maximum atteinte pour l'analyse horticole.", Toast.LENGTH_SHORT).show()
         } else {
-            capturedBitmaps = capturedBitmaps + bitmap
-            Toast.makeText(context, "Photo ajoutée (${capturedBitmaps.size}/4). Prenez d'autres angles si besoin !", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "Photo ajoutée (${capturedBitmaps.size + 1}/${viewModel.maxScannerImages}). Prenez d'autres angles si besoin !", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -138,13 +162,30 @@ fun ScannerScreen(
         }
     }
 
-    // Camera Capture launcher
-    val cameraLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.TakePicturePreview()
-    ) { bitmap ->
-        if (bitmap != null) {
-            addBitmap(bitmap)
-        }
+    // Full-resolution capture bound to the live CameraX preview (below), so the
+    // photo analyzed is exactly the framed viewfinder image — not a low-res
+    // system thumbnail.
+    val imageCapture = remember { ImageCapture.Builder().build() }
+
+    fun capturePhoto() {
+        imageCapture.takePicture(
+            ContextCompat.getMainExecutor(context),
+            object : ImageCapture.OnImageCapturedCallback() {
+                override fun onCaptureSuccess(image: ImageProxy) {
+                    try {
+                        addBitmap(imageProxyToBitmap(image))
+                    } catch (e: Exception) {
+                        Toast.makeText(context, "Impossible de traiter la photo capturée.", Toast.LENGTH_SHORT).show()
+                    } finally {
+                        image.close()
+                    }
+                }
+
+                override fun onError(exception: ImageCaptureException) {
+                    Toast.makeText(context, "Échec de la capture : ${exception.localizedMessage}", Toast.LENGTH_SHORT).show()
+                }
+            }
+        )
     }
 
     Box(
@@ -218,35 +259,40 @@ fun ScannerScreen(
 
             Spacer(modifier = Modifier.height(4.dp))
             
-            // Organ selector pills
-            Row(
+            // Organ selector — the 7 dedicated analysis pipelines (#6). Scrollable so
+            // every organ (leaf, flower, fruit, bark, seed, stem, root) is reachable.
+            LazyRow(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                listOf(
-                    "leaf" to "🍃 Feuille",
-                    "flower" to "🌸 Fleur",
-                    "fruit" to "🍎 Fruit",
-                    "bark" to "🪵 Écorce"
-                ).forEach { (orgKey, orgLabel) ->
+                items(
+                    listOf(
+                        "leaf" to "🍃 Feuille",
+                        "flower" to "🌸 Fleur",
+                        "fruit" to "🍎 Fruit",
+                        "bark" to "🪵 Écorce",
+                        "seed" to "🌰 Graine",
+                        "stem" to "🌱 Tige",
+                        "root" to "🪴 Racine"
+                    )
+                ) { (orgKey, orgLabel) ->
                     val isSelected = selectedOrgan == orgKey
                     Box(
                         modifier = Modifier
-                            .weight(1f)
                             .clip(RoundedCornerShape(12.dp))
                             .background(if (isSelected) BrandGreenPrimary else BrandDarkSurface)
                             .border(1.dp, if (isSelected) Color.Transparent else Color.White.copy(alpha = 0.15f), RoundedCornerShape(12.dp))
-                            .clickable { selectedOrgan = orgKey }
-                            .padding(vertical = 8.dp),
+                            .clickable { viewModel.setScannerOrgan(orgKey) }
+                            .padding(horizontal = 14.dp, vertical = 9.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = orgLabel,
                             color = if (isSelected) BrandDarkBg else Color.White,
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             textAlign = TextAlign.Center
                         )
@@ -267,7 +313,11 @@ fun ScannerScreen(
             ) {
                 if (cameraPermissionState.status.isGranted) {
                     // Modern CameraX Viewfinder preview
-                    CameraPreview(modifier = Modifier.fillMaxSize(), isTorchOn = isFlashEnabled)
+                    CameraPreview(
+                        modifier = Modifier.fillMaxSize(),
+                        isTorchOn = isFlashEnabled,
+                        imageCapture = imageCapture
+                    )
 
                     // Compact premium floating flash activator / deactivator
                     IconButton(
@@ -421,7 +471,7 @@ fun ScannerScreen(
                             modifier = Modifier
                                 .width(220.dp)
                                 .clickable {
-                                    val bitmap = SamplePlants.generatePlantBitmap(preset.imageType)
+                                    val bitmap = SamplePlants.loadPresetBitmap(context, preset.imageType)
                                     onNavigateToLoading()
                                     viewModel.analyzePlantImage(
                                         bitmap = bitmap,
@@ -488,17 +538,30 @@ fun ScannerScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = "Photos capturées (${capturedBitmaps.size}/4) :",
+                            text = "Photos capturées (${capturedBitmaps.size}/${viewModel.maxScannerImages}) :",
                             color = Color.White,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold
                         )
-                        if (capturedBitmaps.size > 1) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (capturedBitmaps.size > 1) {
+                                Text(
+                                    text = "L'IA combinera ces angles 🎯",
+                                    color = BrandGreenPrimary,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                            }
                             Text(
-                                text = "L'IA combinera ces angles de vue 🎯",
-                                color = BrandGreenPrimary,
+                                text = "Tout effacer",
+                                color = Color(0xFFE57373),
                                 fontSize = 10.sp,
-                                fontWeight = FontWeight.Medium
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { viewModel.clearScannerImages() }
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }
                     }
@@ -521,23 +584,30 @@ fun ScannerScreen(
                                     modifier = Modifier.fillMaxSize(),
                                     contentScale = androidx.compose.ui.layout.ContentScale.Crop
                                 )
-                                // Delete button
+                                // Delete button — small badge, but with an
+                                // expanded 32dp touch target so it is easy to hit.
                                 Box(
                                     modifier = Modifier
-                                        .size(18.dp)
                                         .align(Alignment.TopEnd)
-                                        .background(Color.Red, CircleShape)
+                                        .size(32.dp)
                                         .clickable {
-                                            capturedBitmaps = capturedBitmaps.filterIndexed { index, _ -> index != idx }
+                                            viewModel.removeScannerImage(idx)
                                         },
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Close,
-                                        contentDescription = "Supprimer",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(11.dp)
-                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(22.dp)
+                                            .background(Color.Red, CircleShape),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = "Supprimer la photo ${idx + 1}",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -636,7 +706,8 @@ fun ScannerScreen(
                         )
                         .clickable {
                             if (cameraPermissionState.status.isGranted) {
-                                cameraLauncher.launch()
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                capturePhoto()
                             } else {
                                 cameraPermissionState.launchPermissionRequest()
                             }
@@ -764,7 +835,8 @@ fun ScannerScreen(
 @Composable
 fun CameraPreview(
     modifier: Modifier = Modifier,
-    isTorchOn: Boolean = false
+    isTorchOn: Boolean = false,
+    imageCapture: ImageCapture
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -785,7 +857,8 @@ fun CameraPreview(
                 val camera = cameraProvider.bindToLifecycle(
                     lifecycleOwner,
                     cameraSelector,
-                    preview
+                    preview,
+                    imageCapture
                 )
                 camera.cameraControl.enableTorch(isTorchOn)
             } catch (e: Exception) {
@@ -798,4 +871,19 @@ fun CameraPreview(
         factory = { previewView },
         modifier = modifier
     )
+}
+
+/** Converts a JPEG [ImageProxy] from ImageCapture into an upright [Bitmap]. */
+private fun imageProxyToBitmap(image: ImageProxy): Bitmap {
+    val buffer = image.planes[0].buffer
+    val bytes = ByteArray(buffer.remaining())
+    buffer.get(bytes)
+    val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+    val rotation = image.imageInfo.rotationDegrees
+    return if (rotation != 0) {
+        val matrix = Matrix().apply { postRotate(rotation.toFloat()) }
+        Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
+    } else {
+        decoded
+    }
 }

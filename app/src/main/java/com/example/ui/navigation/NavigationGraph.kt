@@ -1,7 +1,7 @@
 package com.example.ui.navigation
 
 import androidx.compose.animation.*
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -10,7 +10,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
@@ -45,9 +47,9 @@ fun MainAppLayout(
                     modifier = Modifier.testTag("app_bottom_bar")
                 ) {
                     val tabs = listOf(
-                        Triple(Screen.Home.route, "Mon Jardin", Icons.Rounded.LocalFlorist),
+                        Triple(Screen.Home.route, "Jardin", Icons.Rounded.LocalFlorist),
                         Triple(Screen.Scanner.route, "Scanner", Icons.Rounded.PhotoCamera),
-                        Triple(Screen.Chat.route, "Plante AI", Icons.Rounded.Chat),
+                        Triple(Screen.Chat.route, "Assistant", Icons.Rounded.Chat),
                         Triple(Screen.Premium.route, "Premium", Icons.Rounded.WorkspacePremium),
                         Triple(Screen.Profile.route, "Profil", Icons.Rounded.AccountCircle)
                     )
@@ -60,17 +62,50 @@ fun MainAppLayout(
                             selected = isSelected,
                             onClick = {
                                 if (currentRoute != route) {
+                                    // Each tab returns to its own root. We deliberately do NOT
+                                    // save/restore the tab back stack: that mechanism was pulling
+                                    // the transient Loading/Result screens back in, which is what
+                                    // made a phantom 2s "analysis" replay and bounce the user back
+                                    // when returning to the Scanner tab.
                                     navController.navigate(route) {
                                         popUpTo(navController.graph.findStartDestination().id) {
-                                            saveState = true
+                                            saveState = false
                                         }
                                         launchSingleTop = true
-                                        restoreState = true
+                                        restoreState = false
                                     }
                                 }
                             },
-                            icon = { Icon(imageVector = icon, contentDescription = label) },
-                            label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                            icon = {
+                                // Springy scale + lift on the active tab. Icons are
+                                // deliberately unchanged — only the motion is new.
+                                val scale by animateFloatAsState(
+                                    targetValue = if (isSelected) 1.18f else 1f,
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                                        stiffness = Spring.StiffnessLow
+                                    ),
+                                    label = "navScale"
+                                )
+                                val lift by animateFloatAsState(
+                                    targetValue = if (isSelected) -3f else 0f,
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                                        stiffness = Spring.StiffnessLow
+                                    ),
+                                    label = "navLift"
+                                )
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = label,
+                                    modifier = Modifier.graphicsLayer {
+                                        scaleX = scale
+                                        scaleY = scale
+                                        translationY = lift
+                                    }
+                                )
+                            },
+                            label = { Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             colors = NavigationBarItemDefaults.colors(
                                 selectedIconColor = BrandGreenPrimary,
                                 selectedTextColor = BrandGreenPrimary,
@@ -142,7 +177,14 @@ fun MainAppLayout(
                 HomeScreen(
                     viewModel = viewModel,
                     onNavigateToScan = { navController.navigate(Screen.Scanner.route) },
-                    onNavigateToDetail = { id -> navController.navigate(Screen.AnalysisResult.createRoute(id)) },
+                    onNavigateToDetail = { id ->
+                        // popUpTo(Loading) removes the loader after a Home-initiated
+                        // scan; it's a harmless no-op for plain history taps where no
+                        // loader is on the back stack.
+                        navController.navigate(Screen.AnalysisResult.createRoute(id)) {
+                            popUpTo(Screen.AnalysisLoading.route) { inclusive = true }
+                        }
+                    },
                     onNavigateToPremium = { navController.navigate(Screen.Premium.route) },
                     onNavigateToProfile = { navController.navigate(Screen.Profile.route) },
                     onNavigateToLoading = { navController.navigate(Screen.AnalysisLoading.route) },
@@ -154,9 +196,12 @@ fun MainAppLayout(
                 ScannerScreen(
                     viewModel = viewModel,
                     onNavigateToLoading = { navController.navigate(Screen.AnalysisLoading.route) },
-                    onNavigateToResult = { id -> 
+                    onNavigateToResult = { id ->
+                        // Drop the transient Loading screen so pressing back returns
+                        // to the Scanner (with its captured photos intact), never to
+                        // a dead loader.
                         navController.navigate(Screen.AnalysisResult.createRoute(id)) {
-                            popUpTo(Screen.Scanner.route) { saveState = true }
+                            popUpTo(Screen.AnalysisLoading.route) { inclusive = true }
                         }
                     }
                 )

@@ -18,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -47,7 +48,8 @@ fun HomeScreen(
 ) {
     val analyses by viewModel.historyList.collectAsState()
     val isPremium by viewModel.isPremium.collectAsState()
-    
+    val context = LocalContext.current
+
     // Search fields
     var searchPrompt by remember { mutableStateOf("") }
     var searchTabIndex by remember { mutableStateOf(0) } // 0 = Tout, 1 = Mon Jardin, 2 = Encyclopédie, 3 = Conseils
@@ -112,8 +114,8 @@ fun HomeScreen(
         floatingActionButton = {
             FloatingActionButton(
                 onClick = onNavigateToScan,
-                containerColor = BrandGreenPrimary,
-                contentColor = Color.White,
+                containerColor = BrandGreenVivid,
+                contentColor = Color(0xFF04120C),
                 shape = CircleShape,
                 modifier = Modifier
                     .padding(bottom = 72.dp) // Offset above standard navigation bar line
@@ -186,7 +188,7 @@ fun HomeScreen(
                             onClick = onNavigateToProfile,
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .background(Color.White)
+                                .background(MaterialTheme.colorScheme.surface)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.AccountCircle,
@@ -225,8 +227,8 @@ fun HomeScreen(
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = BrandGreenPrimary,
                         unfocusedBorderColor = Color.LightGray,
-                        focusedContainerColor = Color.White,
-                        unfocusedContainerColor = Color.White
+                        focusedContainerColor = MaterialTheme.colorScheme.surface,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surface
                     ),
                     singleLine = true,
                     modifier = Modifier
@@ -248,7 +250,7 @@ fun HomeScreen(
                     ) {
                         // Total Count Card
                         Card(
-                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(16.dp)
                         ) {
@@ -280,7 +282,7 @@ fun HomeScreen(
 
                         // Average Score Card
                         Card(
-                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(16.dp)
                         ) {
@@ -414,8 +416,8 @@ fun HomeScreen(
                                 onClick = { searchTabIndex = index },
                                 label = { Text("$label $badgeText", fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal) },
                                 colors = AssistChipDefaults.assistChipColors(
-                                    containerColor = if (isSelected) BrandGreenPrimary else Color.White,
-                                    labelColor = if (isSelected) Color.White else Color.DarkGray
+                                    containerColor = if (isSelected) BrandGreenPrimary else MaterialTheme.colorScheme.surface,
+                                    labelColor = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface
                                 ),
                                 border = androidx.compose.foundation.BorderStroke(
                                     width = 1.dp,
@@ -575,7 +577,7 @@ fun HomeScreen(
                     .fillMaxHeight(0.9f)
                     .padding(16.dp)
                     .clip(RoundedCornerShape(24.dp)),
-                color = Color.White
+                color = MaterialTheme.colorScheme.surface
             ) {
                 Column(
                     modifier = Modifier
@@ -660,7 +662,7 @@ fun HomeScreen(
                             Column {
                                 Text("Aperçu Général", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = BrandGreenPrimary)
                                 Spacer(modifier = Modifier.height(4.dp))
-                                Text(plant.description, fontSize = 14.sp, color = Color.DarkGray, lineHeight = 20.sp)
+                                Text(plant.description, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f), lineHeight = 20.sp)
                             }
                         }
 
@@ -669,7 +671,7 @@ fun HomeScreen(
                             Column {
                                 Text("Conseils d'Entretien", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = BrandGreenPrimary)
                                 Spacer(modifier = Modifier.height(4.dp))
-                                Text(plant.careInstructions, fontSize = 14.sp, color = Color.DarkGray, lineHeight = 20.sp)
+                                Text(plant.careInstructions, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f), lineHeight = 20.sp)
                             }
                         }
 
@@ -678,7 +680,7 @@ fun HomeScreen(
                             Column {
                                 Text("Maladies & Facteurs à risque", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = BrandGreenPrimary)
                                 Spacer(modifier = Modifier.height(4.dp))
-                                Text(plant.commonProblemsAndDiseases, fontSize = 14.sp, color = Color.DarkGray, lineHeight = 20.sp)
+                                Text(plant.commonProblemsAndDiseases, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f), lineHeight = 20.sp)
                             }
                         }
                     }
@@ -700,7 +702,7 @@ fun HomeScreen(
                                     "Moyen" -> "withered"
                                     else -> "diseased"
                                 }
-                                val bitmap = SamplePlants.generatePlantBitmap(sampleType)
+                                val bitmap = SamplePlants.loadPresetBitmap(context, sampleType)
                                 viewModel.analyzePlantImage(
                                     bitmap = bitmap,
                                     presetName = plant.name,
@@ -752,7 +754,7 @@ fun HomeScreen(
         Dialog(onDismissRequest = { selectedCareTip = null }) {
             Card(
                 shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.White),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(16.dp),
@@ -802,7 +804,7 @@ fun HomeScreen(
                         text = tip.summary,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = Color.DarkGray,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
                         fontStyle = androidx.compose.ui.text.font.FontStyle.Italic
                     )
 
@@ -811,7 +813,7 @@ fun HomeScreen(
                     Text(
                         text = tip.content,
                         fontSize = 14.sp,
-                        color = Color.DarkGray,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
                         lineHeight = 21.sp
                     )
 
@@ -852,14 +854,14 @@ fun DetailLabelRow(icon: androidx.compose.ui.graphics.vector.ImageVector, label:
         Icon(icon, contentDescription = label, tint = BrandGreenPrimary, modifier = Modifier.size(16.dp))
         Spacer(modifier = Modifier.width(8.dp))
         Text(label, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = BrandGreenSecondary, modifier = Modifier.width(100.dp))
-        Text(value, fontSize = 13.sp, fontWeight = FontWeight.Normal, color = Color.DarkGray)
+        Text(value, fontSize = 13.sp, fontWeight = FontWeight.Normal, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f))
     }
 }
 
 @Composable
 fun EmptySearchSubcategory(message: String) {
     Card(
-        colors = CardDefaults.cardColors(containerColor = Color.White),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         shape = RoundedCornerShape(12.dp),
         modifier = Modifier
             .fillMaxWidth()
@@ -885,7 +887,7 @@ fun EncyclopediaPlantCard(
 ) {
     Card(
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         shape = RoundedCornerShape(16.dp),
         modifier = Modifier
             .fillMaxWidth()
@@ -957,7 +959,7 @@ fun CareTipSearchCard(
 ) {
     Card(
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         shape = RoundedCornerShape(16.dp),
         modifier = Modifier
             .fillMaxWidth()
@@ -1031,7 +1033,7 @@ fun PlantScanCard(
 
     Card(
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         shape = RoundedCornerShape(16.dp),
         modifier = Modifier
             .fillMaxWidth()
@@ -1044,7 +1046,10 @@ fun PlantScanCard(
                 .fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Elegant placeholder botanic glyph or base64 loaded image in future
+            // Real captured photo when available, otherwise a botanic glyph
+            val imageFile = remember(plant.imageUrl) {
+                plant.imageUrl?.takeIf { it.isNotBlank() }?.let { java.io.File(it) }
+            }
             Box(
                 modifier = Modifier
                     .size(64.dp)
@@ -1052,12 +1057,21 @@ fun PlantScanCard(
                     .background(BrandGreenContainer.copy(alpha = 0.4f)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Eco,
-                    contentDescription = "Plante scannée icon",
-                    tint = BrandGreenPrimary,
-                    modifier = Modifier.size(36.dp)
-                )
+                if (imageFile != null && imageFile.exists()) {
+                    androidx.compose.foundation.Image(
+                        painter = coil.compose.rememberAsyncImagePainter(imageFile),
+                        contentDescription = "Photo de ${plant.plantName}",
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.Eco,
+                        contentDescription = "Plante scannée",
+                        tint = BrandGreenPrimary,
+                        modifier = Modifier.size(36.dp)
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.width(16.dp))

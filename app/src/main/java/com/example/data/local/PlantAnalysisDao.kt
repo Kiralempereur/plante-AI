@@ -7,6 +7,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
 import com.example.data.model.PlantAnalysis
+import com.example.data.model.PlantCorrection
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -37,4 +38,17 @@ interface PlantAnalysisDao {
 
     @Query("DELETE FROM plant_analyses")
     suspend fun clearAll()
+
+    @Query("UPDATE plant_analyses SET verificationStatus = :status WHERE id = :id")
+    suspend fun updateVerificationStatus(id: String, status: String)
+
+    // --- Corrections memory ---
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertCorrection(correction: PlantCorrection)
+
+    @Query("SELECT * FROM plant_corrections WHERE originalKey = :key ORDER BY createdAt DESC LIMIT 1")
+    suspend fun getCorrectionByKey(key: String): PlantCorrection?
+
+    @Query("UPDATE plant_corrections SET verified = :verified WHERE correctedScientificName = :sci")
+    suspend fun markCorrectionVerified(sci: String, verified: Boolean)
 }

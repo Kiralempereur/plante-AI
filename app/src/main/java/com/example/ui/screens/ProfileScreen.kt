@@ -1,6 +1,9 @@
 package com.example.ui.screens
 
+import android.content.Intent
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -13,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
@@ -32,6 +36,28 @@ fun ProfileScreen(
     val analyses by viewModel.historyList.collectAsState()
     val isPremium by viewModel.isPremium.collectAsState()
     val isDarkTheme by viewModel.isDarkTheme.collectAsState()
+    val userName by viewModel.userName.collectAsState()
+    val profilePhotoPath by viewModel.profilePhotoPath.collectAsState()
+
+    var showNameDialog by remember { mutableStateOf(false) }
+    var showAboutDialog by remember { mutableStateOf(false) }
+
+    // Pick a profile photo from the gallery and persist a private copy.
+    val photoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) {
+            try {
+                val file = java.io.File(context.filesDir, "profile_photo_${System.currentTimeMillis()}.jpg")
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    file.outputStream().use { output -> input.copyTo(output) }
+                }
+                viewModel.setProfilePhoto(file.absolutePath)
+            } catch (e: Exception) {
+                Toast.makeText(context, "Impossible de charger la photo.", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 
     // Calculated stats
     val totalScans = analyses.size
@@ -58,7 +84,7 @@ fun ProfileScreen(
                 text = "Tableau de Bord",
                 fontSize = 24.sp,
                 fontWeight = FontWeight.Bold,
-                color = BrandGreenPrimary,
+                color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.padding(vertical = 4.dp)
             )
         }
@@ -82,42 +108,86 @@ fun ProfileScreen(
                     modifier = Modifier.padding(20.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val photoFile = remember(profilePhotoPath) {
+                        profilePhotoPath?.takeIf { it.isNotBlank() }?.let { java.io.File(it) }
+                    }
                     Box(
                         modifier = Modifier
                             .size(72.dp)
                             .clip(CircleShape)
-                            .background(BrandGreenContainer.copy(alpha = 0.4f)),
+                            .background(BrandGreenContainer.copy(alpha = 0.4f))
+                            .clickable { photoPicker.launch("image/*") },
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Person,
-                            tint = BrandGreenPrimary,
-                            contentDescription = "Avatar user icon indicator",
-                            modifier = Modifier.size(36.dp)
-                        )
+                        if (photoFile != null && photoFile.exists()) {
+                            Image(
+                                painter = coil.compose.rememberAsyncImagePainter(photoFile),
+                                contentDescription = "Photo de profil",
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.Person,
+                                tint = BrandGreenPrimary,
+                                contentDescription = "Avatar",
+                                modifier = Modifier.size(36.dp)
+                            )
+                        }
+                        // Camera overlay hint
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(BrandGreenPrimary),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PhotoCamera,
+                                contentDescription = "Changer la photo",
+                                tint = Color.White,
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
                     }
 
                     Spacer(modifier = Modifier.width(16.dp))
 
-                    Column {
-                        Text(
-                            text = "Cultivateur Plantia",
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = BrandGreenPrimary
-                        )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = userName,
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = "Modifier le nom",
+                                tint = BrandGreenSecondary,
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .clip(CircleShape)
+                                    .clickable { showNameDialog = true }
+                            )
+                        }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 imageVector = Icons.Rounded.WorkspacePremium,
                                 tint = if (isPremium) Color(0xFFFFBF00) else Color.Gray,
-                                contentDescription = "Premium badge status",
+                                contentDescription = "Statut Premium",
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
                                 text = if (isPremium) "Membre Premium" else "Utilisateur Gratuit",
                                 fontSize = 12.sp,
-                                color = if (isPremium) BrandGreenPrimary else Color.Gray,
+                                color = if (isPremium) BrandGreenNeon else Color.Gray,
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
@@ -204,7 +274,7 @@ fun ProfileScreen(
                         }
                     )
 
-                    Divider(color = Color.LightGray.copy(alpha = 0.3f), thickness = 1.dp, modifier = Modifier.padding(horizontal = 16.dp))
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), thickness = 1.dp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
 
                     // Subscription portal link toggle
                     SettingsRowItem(
@@ -215,7 +285,7 @@ fun ProfileScreen(
                         onClick = onNavigateToPremium
                     )
 
-                    Divider(color = Color.LightGray.copy(alpha = 0.3f), thickness = 1.dp, modifier = Modifier.padding(horizontal = 16.dp))
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), thickness = 1.dp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
 
                     // Simulated checkout manual setup for offline test parameters
                     SettingsRowItem(
@@ -229,7 +299,74 @@ fun ProfileScreen(
                         }
                     )
 
-                    Divider(color = Color.LightGray.copy(alpha = 0.3f), thickness = 1.dp, modifier = Modifier.padding(horizontal = 16.dp))
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), thickness = 1.dp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
+
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), thickness = 1.dp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
+
+                    // Share the app
+                    SettingsRowItem(
+                        icon = Icons.Rounded.Share,
+                        iconColor = BrandGreenSecondary,
+                        title = "Partager Plantia",
+                        subtitle = "Faites découvrir l'app à vos amis",
+                        onClick = {
+                            val share = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(
+                                    Intent.EXTRA_TEXT,
+                                    "Découvre Plantia AI : identifie tes plantes et diagnostique leur santé grâce à l'IA 🌿"
+                                )
+                            }
+                            try {
+                                context.startActivity(Intent.createChooser(share, "Partager Plantia"))
+                            } catch (e: Exception) {
+                                Toast.makeText(context, "Aucune app de partage disponible.", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    )
+
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), thickness = 1.dp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
+
+                    // Beta feedback — one tap to email us with device info prefilled.
+                    SettingsRowItem(
+                        icon = Icons.Rounded.RateReview,
+                        iconColor = BrandSky,
+                        title = "Envoyer un retour",
+                        subtitle = "Aidez-nous à améliorer Plantia (bêta)",
+                        onClick = {
+                            val body = buildString {
+                                append("\n\nMon retour :\n\n\n")
+                                append("——— Infos techniques (ne pas modifier) ———\n")
+                                append("App : Plantia AI v1.0.0\n")
+                                append("Android : ${android.os.Build.VERSION.RELEASE} (SDK ${android.os.Build.VERSION.SDK_INT})\n")
+                                append("Appareil : ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}")
+                            }
+                            val emailIntent = Intent(Intent.ACTION_SENDTO).apply {
+                                data = android.net.Uri.parse("mailto:")
+                                putExtra(Intent.EXTRA_EMAIL, arrayOf("support@example.com"))
+                                putExtra(Intent.EXTRA_SUBJECT, "Retour bêta — Plantia AI")
+                                putExtra(Intent.EXTRA_TEXT, body)
+                            }
+                            try {
+                                context.startActivity(Intent.createChooser(emailIntent, "Envoyer un retour"))
+                            } catch (e: Exception) {
+                                Toast.makeText(context, "Aucune application e-mail configurée sur cet appareil.", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    )
+
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), thickness = 1.dp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
+
+                    // About
+                    SettingsRowItem(
+                        icon = Icons.Rounded.Info,
+                        iconColor = BrandGreenPrimary,
+                        title = "À propos",
+                        subtitle = "Version, technologie et crédits",
+                        onClick = { showAboutDialog = true }
+                    )
+
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), thickness = 1.dp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
 
                     // Room database clear cache callbacks
                     SettingsRowItem(
@@ -259,6 +396,72 @@ fun ProfileScreen(
             )
         }
     }
+
+    // Edit display name
+    if (showNameDialog) {
+        var draftName by remember { mutableStateOf(userName) }
+        AlertDialog(
+            onDismissRequest = { showNameDialog = false },
+            title = { Text("Votre nom", fontWeight = FontWeight.Bold, color = BrandGreenPrimary) },
+            text = {
+                OutlinedTextField(
+                    value = draftName,
+                    onValueChange = { draftName = it },
+                    singleLine = true,
+                    label = { Text("Nom du cultivateur") },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = BrandGreenPrimary,
+                        focusedLabelColor = BrandGreenPrimary
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.setUserName(draftName)
+                        showNameDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = BrandGreenPrimary),
+                    shape = RoundedCornerShape(100.dp)
+                ) { Text("Enregistrer", fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showNameDialog = false }) {
+                    Text("Annuler", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
+                }
+            },
+            containerColor = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(24.dp)
+        )
+    }
+
+    // About
+    if (showAboutDialog) {
+        AlertDialog(
+            onDismissRequest = { showAboutDialog = false },
+            icon = { Icon(Icons.Rounded.Spa, contentDescription = null, tint = BrandGreenPrimary, modifier = Modifier.size(32.dp)) },
+            title = { Text("Plantia AI", fontWeight = FontWeight.Bold, color = BrandGreenPrimary) },
+            text = {
+                Text(
+                    text = "Version 1.0.0\n\nIdentification et diagnostic de plantes par intelligence artificielle (Pl@ntNet, Perenual, Trefle et Gemini), avec suivi de votre jardin, conseils personnalisés et export PDF.\n\nDéveloppé par YanTech 2.0.",
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
+                    lineHeight = 19.sp,
+                    textAlign = TextAlign.Center
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = { showAboutDialog = false },
+                    colors = ButtonDefaults.buttonColors(containerColor = BrandGreenPrimary),
+                    shape = RoundedCornerShape(100.dp)
+                ) { Text("Fermer") }
+            },
+            containerColor = MaterialTheme.colorScheme.surface,
+            shape = RoundedCornerShape(24.dp)
+        )
+    }
 }
 
 @Composable
@@ -270,47 +473,34 @@ fun StatCardItem(
     iconColor: Color,
     modifier: Modifier = Modifier
 ) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        shape = RoundedCornerShape(20.dp),
+    Column(
         modifier = modifier
+            .clip(RoundedCornerShape(22.dp))
+            .background(GlassFill)
+            .border(1.dp, GlassStroke, RoundedCornerShape(22.dp))
+            .padding(16.dp),
+        horizontalAlignment = Alignment.Start
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            horizontalAlignment = Alignment.Start
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = title,
-                    color = Color.Gray,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium
-                )
-                Icon(
-                    imageVector = icon,
-                    contentDescription = "$title stats icon",
-                    tint = iconColor,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text = value,
-                fontSize = 26.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = BrandGreenPrimary,
-                fontFamily = FontFamily.Monospace
-            )
-            Text(
-                text = subtitle,
-                fontSize = 11.sp,
-                color = Color.Gray
-            )
+            Text(text = title, color = Color.Gray, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Box(
+                modifier = Modifier.size(30.dp).clip(CircleShape).background(iconColor.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center
+            ) { Icon(imageVector = icon, contentDescription = "$title", tint = iconColor, modifier = Modifier.size(17.dp)) }
         }
+        Spacer(modifier = Modifier.height(12.dp))
+        Text(
+            text = value,
+            fontSize = 26.sp,
+            fontWeight = FontWeight.ExtraBold,
+            color = BrandGreenNeon,
+            fontFamily = FontFamily.Monospace
+        )
+        Text(text = subtitle, fontSize = 11.sp, color = Color.Gray)
     }
 }
 
@@ -350,7 +540,7 @@ fun SettingsRowItem(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                color = BrandGreenPrimary,
+                color = MaterialTheme.colorScheme.onSurface,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold
             )
@@ -364,7 +554,7 @@ fun SettingsRowItem(
         Icon(
             imageVector = Icons.Rounded.ChevronRight,
             contentDescription = "Ouvrir",
-            tint = Color.LightGray,
+            tint = Color.Gray,
             modifier = Modifier.size(20.dp)
         )
     }

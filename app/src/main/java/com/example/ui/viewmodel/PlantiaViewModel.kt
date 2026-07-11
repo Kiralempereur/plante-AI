@@ -6,6 +6,7 @@ import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.model.PlantAnalysis
+import com.example.data.remote.AnalysisErrors
 import com.example.data.repository.PlantiaRepository
 import com.example.ui.navigation.Screen
 import com.example.ui.util.PreferencesManager
@@ -15,6 +16,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 class PlantiaViewModel(application: Application) : AndroidViewModel(application) {
     
@@ -51,6 +53,59 @@ class PlantiaViewModel(application: Application) : AndroidViewModel(application)
 
     private val _isDarkTheme = MutableStateFlow(prefs.isDarkTheme)
     val isDarkTheme: StateFlow<Boolean> = _isDarkTheme.asStateFlow()
+
+    private val _userName = MutableStateFlow(prefs.userName)
+    val userName: StateFlow<String> = _userName.asStateFlow()
+
+    private val _profilePhotoPath = MutableStateFlow(prefs.profilePhotoPath)
+    val profilePhotoPath: StateFlow<String?> = _profilePhotoPath.asStateFlow()
+
+    // ---------------------------------------------------------------------
+    // Scanner working state (hoisted here so it survives tab switches and
+    // configuration changes). The ScannerScreen composable is disposed every
+    // time the user leaves the tab; keeping the captured images and the
+    // selected organ in the ViewModel is what makes the scanner "persistent"
+    // and never lose imported photos. Analysis is only ever triggered by an
+    // explicit user action — nothing here auto-starts a scan.
+    // ---------------------------------------------------------------------
+    private val _scannerImages = MutableStateFlow<List<Bitmap>>(emptyList())
+    val scannerImages: StateFlow<List<Bitmap>> = _scannerImages.asStateFlow()
+
+    private val _scannerOrgan = MutableStateFlow("leaf")
+    val scannerOrgan: StateFlow<String> = _scannerOrgan.asStateFlow()
+
+    /** Max photos of the same plant that can be stacked for a multi-angle scan. */
+    val maxScannerImages = 4
+
+    /** Adds a captured/imported photo. Returns false if the 4-photo limit is reached. */
+    fun addScannerImage(bitmap: Bitmap): Boolean {
+        if (_scannerImages.value.size >= maxScannerImages) return false
+        _scannerImages.value = _scannerImages.value + bitmap
+        return true
+    }
+
+    fun removeScannerImage(index: Int) {
+        _scannerImages.value = _scannerImages.value.filterIndexed { i, _ -> i != index }
+    }
+
+    fun clearScannerImages() {
+        _scannerImages.value = emptyList()
+    }
+
+    fun setScannerOrgan(organ: String) {
+        _scannerOrgan.value = organ
+    }
+
+    fun setUserName(name: String) {
+        val clean = name.trim().ifBlank { "Cultivateur Plantia" }
+        prefs.userName = clean
+        _userName.value = clean
+    }
+
+    fun setProfilePhoto(path: String) {
+        prefs.profilePhotoPath = path
+        _profilePhotoPath.value = path
+    }
 
     fun toggleTheme() {
         val nextTheme = !_isDarkTheme.value
@@ -141,8 +196,17 @@ class PlantiaViewModel(application: Application) : AndroidViewModel(application)
                 Log.e("PlantiaViewModel", "Could not fetch GPS location", e)
             }
             
-            val result = repository.analyzePlantImages(bitmaps, organ, presetName, presetType, locationCtx = locationCtx)
+            // Hard safety timeout so the loading screen can never hang forever,
+            // even if every network layer stalls at once.
+            val result = withTimeoutOrNull(75_000L) {
+                repository.analyzePlantImages(bitmaps, organ, presetName, presetType, locationCtx = locationCtx)
+            }
             _isLoading.value = false
+
+            if (result == null) {
+                _error.value = "L'analyse a pris trop de temps. Vérifiez votre connexion, puis réessayez."
+                return@launch
+            }
 
             result.onSuccess { analysis ->
                 _lastAnalysis.value = analysis
@@ -150,7 +214,7 @@ class PlantiaViewModel(application: Application) : AndroidViewModel(application)
                 onCompleted(analysis.id)
             }.onFailure { exception ->
                 Log.e("PlantiaViewModel", "API connection failed", exception)
-                _error.value = exception.localizedMessage ?: "Une erreur réseau ou d'API est survenue durant la reconnaissance horticole multilimages."
+                _error.value = AnalysisErrors.humanize(exception)
             }
         }
     }
@@ -163,8 +227,15 @@ class PlantiaViewModel(application: Application) : AndroidViewModel(application)
             _isLoading.value = true
             _error.value = null
 
-            val result = repository.manuallyIdentifyPlant(queryName)
+            val result = withTimeoutOrNull(75_000L) {
+                repository.manuallyIdentifyPlant(queryName)
+            }
             _isLoading.value = false
+
+            if (result == null) {
+                _error.value = "La création de la fiche a pris trop de temps. Vérifiez votre connexion, puis réessayez."
+                return@launch
+            }
 
             result.onSuccess { analysis ->
                 _lastAnalysis.value = analysis
@@ -172,8 +243,29 @@ class PlantiaViewModel(application: Application) : AndroidViewModel(application)
                 onCompleted(analysis.id)
             }.onFailure { exception ->
                 Log.e("PlantiaViewModel", "Manual plant registration failed", exception)
-                _error.value = exception.localizedMessage ?: "Impossible de créer la fiche botanique. Veuillez vérifier vos clés API et votre saisie."
+                _error.value = AnalysisErrors.humanize(exception)
             }
+        }
+    }
+
+    /**
+     * User reports a wrong identification. We apply the correction right away, then
+     * kick off a background botanical verification that enriches and confirms the
+     * fiche — and the app remembers the correction for future scans.
+     */
+    fun submitCorrection(
+        analysisId: String,
+        correctedName: String,
+        correctedScientificName: String,
+        note: String
+    ) {
+        viewModelScope.launch {
+            repository.submitCorrection(analysisId, correctedName, correctedScientificName, note)
+            // Reflect the immediate correction in the UI.
+            _selectedAnalysis.value = repository.getAnalysisById(analysisId)
+            // Verify + enrich in the background, then refresh again.
+            repository.verifyCorrectedPlant(analysisId)
+            _selectedAnalysis.value = repository.getAnalysisById(analysisId)
         }
     }
 
@@ -227,7 +319,7 @@ class PlantiaViewModel(application: Application) : AndroidViewModel(application)
                 _chatMessages.value = newHistory
             }.onFailure { exception ->
                 val newHistory = _chatMessages.value.toMutableList()
-                newHistory.add("model" to "Désolé, j'ai rencontré un problème : ${exception.localizedMessage}. Vérifiez votre connexion internet ou vos clés API.")
+                newHistory.add("model" to "Désolé, je n'ai pas pu répondre. ${AnalysisErrors.humanize(exception)}")
                 _chatMessages.value = newHistory
             }
         }

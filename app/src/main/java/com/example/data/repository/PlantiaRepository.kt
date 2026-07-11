@@ -9,8 +9,12 @@ import com.example.data.local.AppDatabase
 import com.example.data.local.PlantAnalysisDao
 import com.example.data.model.DetectedProblem
 import com.example.data.model.PlantAnalysis
+import com.example.data.model.PlantCandidate
+import com.example.data.model.PlantCorrection
 import com.example.data.model.Recommendation
+import com.example.data.model.VitalityCriterion
 import com.example.data.remote.*
+import kotlin.math.roundToInt
 import com.squareup.moshi.JsonClass
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
@@ -120,6 +124,243 @@ class PlantiaRepository(
         val moshi = com.squareup.moshi.Moshi.Builder().add(com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory()).build()
         val type = com.squareup.moshi.Types.newParameterizedType(List::class.java, String::class.java)
         return moshi.adapter<List<String>>(type).toJson(urls)
+    }
+
+    // =====================================================================
+    // Reliability pipeline helpers (#1 identification, #2 vitality,
+    // #4 reference photos, #6 organ pipelines, #7 vegetal gate)
+    // =====================================================================
+
+    /** Maps our 7 organ pipelines onto the organs Pl@ntNet actually accepts. */
+    private fun mapOrganForPlantNet(organ: String): String = when (organ) {
+        "leaf", "flower", "fruit", "bark" -> organ
+        "stem" -> "bark"   // closest Pl@ntNet organ for woody stems/twigs
+        else -> "auto"     // seed, root, unknown -> let Pl@ntNet auto-detect
+    }
+
+    /** Resolves the vernacular name Pl@ntNet returned for a given scientific name. */
+    private fun commonNameForCandidate(response: PlantNetIdentifyResponse?, scientificName: String): String {
+        val match = response?.results?.firstOrNull {
+            (it.species?.scientificNameWithoutAuthor ?: it.species?.scientificName) == scientificName
+        }
+        return match?.species?.commonNames?.firstOrNull()?.takeIf { it.isNotBlank() } ?: scientificName
+    }
+
+    /** One grounded, deterministic (temperature 0) multimodal call returning the
+     *  gate + identification + candidates + vitality rubric + findings. */
+    private suspend fun runComprehensiveAnalysis(
+        bitmaps: List<Bitmap>,
+        organ: String,
+        candidates: List<Pair<String, Double>>,
+        locationCtx: String?,
+        geminiKey: String,
+        customMimeType: String
+    ): GeminiComprehensiveResponse? {
+        return try {
+            val prompt = GeminiPrompts.buildComprehensivePrompt(organ, candidates, locationCtx)
+            val parts = mutableListOf(GeminiPart(text = prompt))
+            for (bmp in bitmaps) {
+                val out = ByteArrayOutputStream()
+                bmp.compress(Bitmap.CompressFormat.JPEG, 80, out)
+                val b64 = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+                parts.add(GeminiPart(inlineData = GeminiInlineData(mimeType = customMimeType, data = b64)))
+            }
+            val request = GeminiRequest(
+                contents = listOf(GeminiContent(parts = parts)),
+                generationConfig = GeminiGenerationConfig(
+                    responseMimeType = "application/json",
+                    temperature = 0.0f
+                )
+            )
+            val text = GeminiRetrofitClient.service.generateContent(geminiKey, request)
+                .candidates?.firstOrNull()?.content?.parts?.firstOrNull()?.text
+            if (text.isNullOrBlank()) return null
+            val cleanJson = extractJson(text)
+            Log.d("PlantiaRepository", "Comprehensive analysis JSON: $cleanJson")
+            moshi.adapter(GeminiComprehensiveResponse::class.java).fromJson(cleanJson)
+        } catch (e: Exception) {
+            Log.e("PlantiaRepository", "Comprehensive analysis failed", e)
+            null
+        }
+    }
+
+    /** Assembles the final [PlantAnalysis] from a comprehensive AI response,
+     *  enriching metadata (Perenual/Trefle), computing the explainable vitality
+     *  score and fetching species-specific reference photos. */
+    private suspend fun buildAnalysisFromComprehensive(
+        r: GeminiComprehensiveResponse,
+        plantNetResponse: PlantNetIdentifyResponse?,
+        plantNetCandidates: List<Pair<String, Double>>,
+        organ: String,
+        bitmap: Bitmap
+    ): PlantAnalysis {
+        var finalSci = r.scientific_name.takeIf { it.isNotBlank() && !it.equals("Inconnu", true) }
+            ?: plantNetCandidates.firstOrNull()?.first ?: "Inconnu"
+        var finalName = r.plant_name.takeIf { it.isNotBlank() && !it.equals("Inconnu", true) }
+            ?: commonNameForCandidate(plantNetResponse, finalSci)
+
+        // Remembered user correction (learning): reuse a past correction of this species.
+        val memory = try { dao.getCorrectionByKey(finalSci.lowercase().trim()) } catch (e: Exception) { null }
+        var appliedCorrection = false
+        if (memory != null) {
+            finalName = memory.correctedName.ifBlank { finalName }
+            finalSci = memory.correctedScientificName.ifBlank { finalSci }
+            appliedCorrection = true
+        }
+
+        // Authoritative botanical metadata (origin, toxicity, care) from Perenual/Trefle.
+        val apiMatch = enrichMetadata(finalSci, finalName, r.confidence.coerceIn(0.0, 100.0))
+
+        // Explainable vitality score computed from the criterion rubric (#2).
+        val (healthScore, vitalityJson) = computeVitality(r.vitality)
+        val healthStatus = statusFromScore(healthScore)
+
+        val problemList = r.detected_problems.map { DetectedProblem(it.type, it.severity, it.description) }
+        val recommendationList = r.recommendations.map { Recommendation(it.priority, it.action, it.timing) }
+        val pType = Types.newParameterizedType(List::class.java, DetectedProblem::class.java)
+        val rType = Types.newParameterizedType(List::class.java, Recommendation::class.java)
+        val problemsJson = moshi.adapter<List<DetectedProblem>>(pType).toJson(problemList)
+        val recommendationsJson = moshi.adapter<List<Recommendation>>(rType).toJson(recommendationList)
+
+        val candidatesJson = buildCandidatesJson(
+            retainedName = finalName,
+            retainedSci = finalSci,
+            retainedConfidence = r.confidence.coerceIn(0.0, 100.0),
+            geminiCandidates = r.candidates,
+            plantNetCandidates = plantNetCandidates
+        )
+
+        val id = UUID.randomUUID().toString()
+        val cachePath = saveBitmapToCache(bitmap, id)
+
+        return PlantAnalysis(
+            id = id,
+            plantName = finalName,
+            scientificName = finalSci,
+            family = r.family.takeIf { it.isNotBlank() && !it.equals("Inconnu", true) } ?: apiMatch.family,
+            confidence = if (r.confidence > 0) r.confidence else apiMatch.confidence,
+            healthScore = healthScore,
+            healthStatus = healthStatus,
+            origin = apiMatch.origin,
+            habitat = apiMatch.habitat,
+            waterNeeds = apiMatch.waterNeeds,
+            lightNeeds = apiMatch.lightNeeds,
+            growthRate = apiMatch.growthRate,
+            toxicity = apiMatch.toxicity,
+            toxicityDetails = apiMatch.toxicityDetails,
+            commonDiseasesString = r.common_diseases.joinToString(", ").ifBlank { "Aucune maladie majeure identifiée" },
+            problemsJson = problemsJson,
+            recommendationsJson = recommendationsJson,
+            careWatering = apiMatch.careWatering,
+            carePruning = apiMatch.carePruning,
+            careRepotting = apiMatch.careRepotting,
+            careFertilizing = apiMatch.careFertilizing,
+            description = apiMatch.description,
+            funFact = r.fun_fact.ifBlank { apiMatch.description.take(120) },
+            imageUrl = cachePath,
+            ecosystemImagesJson = resolveReferenceImages(finalSci, finalName),
+            isUserCorrected = appliedCorrection,
+            verificationStatus = if (appliedCorrection) {
+                if (memory?.verified == true) "confirmed" else "pending"
+            } else "none",
+            candidatesJson = candidatesJson,
+            identificationCertainty = r.identification_certainty.ifBlank { "medium" },
+            vitalityBreakdownJson = vitalityJson,
+            vitalitySummary = r.vitality?.summary ?: "",
+            analyzedOrgan = organ
+        )
+    }
+
+    /** Runs Perenual → Trefle enrichment for a scientific name and returns a full spec. */
+    private fun enrichMetadata(scientificName: String, commonName: String, confidence: Double): ApiIdentifiedPlant {
+        val perenualPlant = try {
+            PlantApisService.searchPerenualSpeciesList(scientificName)?.data?.firstOrNull()
+        } catch (e: Exception) { null }
+        val perenualDetails = perenualPlant?.id?.let {
+            try { PlantApisService.getPerenualDetails(it) } catch (e: Exception) { null }
+        }
+        val treflePlant = if (perenualDetails == null) {
+            try { PlantApisService.searchTrefle(scientificName)?.data?.firstOrNull() } catch (e: Exception) { null }
+        } else null
+        return PlantApisService.buildMetadataMatch(
+            scientificName = scientificName,
+            commonName = commonName,
+            scoreConfidence = confidence,
+            perenualData = perenualPlant,
+            perenualDetails = perenualDetails,
+            treflePlant = treflePlant
+        )
+    }
+
+    /** Species-specific reference photos (#4): real iNaturalist images, with a
+     *  graceful fallback to the curated ecosystem buckets when none are found. */
+    private fun resolveReferenceImages(scientificName: String, commonName: String): String {
+        val urls = try {
+            PlantApisService.fetchReferenceImages(scientificName, commonName)
+        } catch (e: Exception) { emptyList() }
+        if (urls.isNotEmpty()) {
+            val type = Types.newParameterizedType(List::class.java, String::class.java)
+            return moshi.adapter<List<String>>(type).toJson(urls)
+        }
+        return getEcosystemImageUrls(commonName)
+    }
+
+    /** Merges the retained species and its alternatives into a ranked candidate list (#1). */
+    private fun buildCandidatesJson(
+        retainedName: String,
+        retainedSci: String,
+        retainedConfidence: Double,
+        geminiCandidates: List<GeminiSpeciesCandidate>,
+        plantNetCandidates: List<Pair<String, Double>>
+    ): String {
+        val list = mutableListOf(PlantCandidate(retainedName, retainedSci, retainedConfidence))
+        geminiCandidates.forEach { c ->
+            val sci = c.scientific_name.trim()
+            if (sci.isNotBlank() && list.none { it.scientificName.equals(sci, true) }) {
+                list.add(PlantCandidate(c.plant_name.ifBlank { sci }, sci, c.confidence.coerceIn(0.0, 100.0)))
+            }
+        }
+        plantNetCandidates.forEach { (sci, conf) ->
+            if (list.none { it.scientificName.equals(sci, true) }) {
+                list.add(PlantCandidate(sci, sci, conf))
+            }
+        }
+        val type = Types.newParameterizedType(List::class.java, PlantCandidate::class.java)
+        return moshi.adapter<List<PlantCandidate>>(type).toJson(list.take(4))
+    }
+
+    /** Weighted average of the applicable criteria → an explainable 0-100 score (#2). */
+    private fun computeVitality(vitality: GeminiVitality?): Pair<Int, String> {
+        val byKey = (vitality?.criteria ?: emptyList()).associateBy { it.key }
+        val criteria = GeminiPrompts.VITALITY_CRITERIA.map { (key, label, weight) ->
+            val p = byKey[key]
+            VitalityCriterion(
+                key = key,
+                label = label,
+                score = (p?.score ?: 100).coerceIn(0, 100),
+                weight = weight,
+                applicable = p?.applicable ?: false,
+                note = p?.note ?: ""
+            )
+        }
+        val applicable = criteria.filter { it.applicable }
+        val score = if (applicable.isEmpty()) {
+            85
+        } else {
+            val weightedSum = applicable.sumOf { it.score * it.weight }
+            val weightTotal = applicable.sumOf { it.weight }
+            (weightedSum / weightTotal).roundToInt().coerceIn(0, 100)
+        }
+        val type = Types.newParameterizedType(List::class.java, VitalityCriterion::class.java)
+        return score to moshi.adapter<List<VitalityCriterion>>(type).toJson(criteria)
+    }
+
+    private fun statusFromScore(score: Int): String = when {
+        score >= 85 -> "excellent"
+        score >= 70 -> "good"
+        score >= 50 -> "fair"
+        score >= 30 -> "poor"
+        else -> "critical"
     }
 
     fun getAllAnalyses(): Flow<List<PlantAnalysis>> = dao.getAllAnalyses()
@@ -314,225 +555,83 @@ class PlantiaRepository(
 
             val geminiKey = BuildConfig.GEMINI_API_KEY
             val isGeminiAvailable = geminiKey.isNotEmpty() && geminiKey != "MY_GEMINI_API_KEY"
-            
             if (!isGeminiAvailable) {
                 Log.w("PlantiaRepository", "Gemini API Key missing, will avoid Gemini API calls.")
             }
 
-            // 1. Try to Identify using Pl@ntNet first (Highest priority API)
-            Log.d("PlantiaRepository", "Step 1: Analyzing ${bitmaps.size} image(s) with Pl@ntNet API (organ=$organ)...")
+            // 1. Pl@ntNet identification — deterministic grounding for stable IDs (#1).
+            //    Its ranked candidates anchor the AI so the same plant yields the same
+            //    result instead of drifting between species from one scan to the next.
+            val plantNetOrgan = mapOrganForPlantNet(organ)
+            Log.d("PlantiaRepository", "Step 1: Pl@ntNet on ${bitmaps.size} image(s) (organ=$organ -> $plantNetOrgan)...")
             val plantNetResponse = try {
-                PlantApisService.identifyWithPlantNet(bitmaps, organ)
+                PlantApisService.identifyWithPlantNet(bitmaps, plantNetOrgan)
             } catch (e: Exception) {
-                Log.e("PlantiaRepository", "Pl@ntNet connection failed, fallback to direct Gemini", e)
+                Log.e("PlantiaRepository", "Pl@ntNet connection failed", e)
                 null
             }
-
-            val bestMatch = plantNetResponse?.results?.firstOrNull()
-            if (bestMatch != null && (bestMatch.score ?: 0.0) >= 0.10) {
-                val scientificName = bestMatch.species?.scientificNameWithoutAuthor 
-                    ?: bestMatch.species?.scientificName 
-                    ?: "Inconnu"
-                val commonName = bestMatch.species?.commonNames?.firstOrNull() ?: scientificName
-                val confidence = (bestMatch.score ?: 0.0) * 100.0
-
-                Log.d("PlantiaRepository", "Pl@ntNet identified plant: $scientificName ($commonName) with confidence $confidence%")
-
-                // 2. Enrich botanical metadata using Perenual
-                Log.d("PlantiaRepository", "Step 2: Querying Perenual for $scientificName...")
-                val perenualList = try {
-                    PlantApisService.searchPerenualSpeciesList(scientificName)
-                } catch (e: Exception) {
-                    Log.e("PlantiaRepository", "Perenual list call exception", e)
-                    null
+            val plantNetCandidates: List<Pair<String, Double>> = plantNetResponse?.results
+                ?.mapNotNull { r ->
+                    val sci = (r.species?.scientificNameWithoutAuthor ?: r.species?.scientificName)?.takeIf { it.isNotBlank() }
+                    val score = r.score ?: 0.0
+                    if (sci == null || score <= 0.0) null else sci to score * 100.0
                 }
-                val perenualPlant = perenualList?.data?.firstOrNull()
-                val perenualDetails = if (perenualPlant?.id != null) {
-                    try {
-                        PlantApisService.getPerenualDetails(perenualPlant.id)
-                    } catch (e: Exception) {
-                        Log.e("PlantiaRepository", "Perenual details call exception", e)
-                        null
-                    }
-                } else {
-                    null
-                }
+                ?.take(3)
+                ?: emptyList()
 
-                // 3. Optional Enrichment via Trefle (Fallback database)
-                val treflePlant = if (perenualDetails == null) {
-                    Log.d("PlantiaRepository", "Perenual had no details. Trying Trefle...")
-                    try {
-                        PlantApisService.searchTrefle(scientificName)?.data?.firstOrNull()
-                    } catch (e: Exception) {
-                        Log.e("PlantiaRepository", "Trefle query exception", e)
-                        null
-                    }
-                } else {
-                    null
-                }
-
-                // Build complete botanical specs
-                val apiMatch = PlantApisService.buildMetadataMatch(
-                    scientificName = scientificName,
-                    commonName = commonName,
-                    scoreConfidence = confidence,
-                    perenualData = perenualPlant,
-                    perenualDetails = perenualDetails,
-                    treflePlant = treflePlant
+            // 2. Single comprehensive, grounded Gemini analysis: vegetal gate (#7),
+            //    stable identification with ranked candidates (#1), per-criterion
+            //    vitality rubric (#2) and organ-aware findings (#6) — in one call.
+            if (isGeminiAvailable) {
+                val comprehensive = runComprehensiveAnalysis(
+                    bitmaps, organ, plantNetCandidates, locationCtx, geminiKey, customMimeType
                 )
-
-                // 4. Visual health assessment utilizing Gemini (Targeted health-only prompt)
-                Log.d("PlantiaRepository", "Step 3: Visual visual-surveying health with Gemini model (multi-photo view)...")
-
-                val healthPrompt = """
-                    This plant has been identified by a botanical API as:
-                    - Scientific Name: `${apiMatch.scientificName}`
-                    - Common Name: `${apiMatch.plantName}`
-                    ${if (locationCtx != null) "- User Location (GPS): $locationCtx (Use this context for region-specific toxicity risks and diseases if applicable)" else ""}
-                    
-                    Please visually inspect the physical health condition of this plant in the provided images (up to 4 photos from different angles).
-                    If you identify a different plant species because the botanical API was misled by visual damage, withering, yellowing, spots, or decay, please specify the correct identification.
-                    
-                    Detect any diseases, pest infestations, yellowing or leaf scorch, or general symptoms, and specify their type, severity, and French description.
-                    
-                    STRICT RULES FOR STABLE JSON PARSING (MANDATORY):
-                    - NEVER write unescaped double quotes (") inside JSON string values. If you need to cite or frame words in French, use Single Quotes (') or French Guillemets (« »). For example, use « pourriture des racines » instead of "pourriture des racines".
-                    - Ensure NO unclosed strings.
-                    - Eliminate raw newline characters inside string values.
-                    - Ensure the JSON is completely closed and valid.
-
-                    Return ONLY a valid JSON object matching the format below. Ensure all strings (descriptions, actions, details) are in French. Return nothing else, no markdown code blocks, just standard JSON:
-                    {
-                      "health_score": <integer 0-100 where 100 is pristine health and 0 is dying>,
-                      "health_status": "excellent|good|fair|poor|critical",
-                      "plant_name_correction": "string (Correct French common name only if the API identification above is incorrect owing to visual leaf damage/withering, else null)",
-                      "scientific_name_correction": "string (Correct Genus species only if the API identification above is incorrect, else null)",
-                      "family_correction": "string (Correct botanical family only if the API identification above is incorrect, else null)",
-                      "common_diseases": [<array of common diseases relating to this species visually spotted here>],
-                      "detected_problems": [
-                        {
-                          "type": "string (from: water_deficiency, water_excess, light_deficiency, light_excess, fungal_disease, bacterial_disease, pest_infestation, nutrient_deficiency, yellowing, leaf_drop, root_rot, heat_stress, leaf_burn)",
-                          "severity": "low|medium|high",
-                          "description": "Short French visual explanation of the symptoms/problem seen in this image"
-                        }
-                      ],
-                      "recommendations": [
-                        {
-                          "priority": "urgent|high|medium|low",
-                          "action": "French advice on how to treat the symptoms/problems visually diagnosed",
-                          "timing": "When to act"
-                        }
-                      ],
-                      "fun_fact": "An interesting or fun botanical fact about this plant species"
-                    }
-                """.trimIndent()
-
-                val healthParts = mutableListOf<GeminiPart>()
-                healthParts.add(GeminiPart(text = healthPrompt))
-                for (bmp in bitmaps) {
-                    val outputStream = ByteArrayOutputStream()
-                    bmp.compress(Bitmap.CompressFormat.JPEG, 80, outputStream)
-                    val bytes = outputStream.toByteArray()
-                    val base64Data = Base64.encodeToString(bytes, Base64.NO_WRAP)
-                    healthParts.add(GeminiPart(inlineData = GeminiInlineData(mimeType = customMimeType, data = base64Data)))
-                }
-
-                val healthContent = GeminiContent(parts = healthParts)
-
-                val healthRequest = GeminiRequest(
-                    contents = listOf(healthContent),
-                    generationConfig = GeminiGenerationConfig(
-                        responseMimeType = "application/json",
-                        temperature = 0.15f
-                    )
-                )
-
-                val healthResponseText = if (isGeminiAvailable) {
-                    try {
-                        val healthResponse = GeminiRetrofitClient.service.generateContent(geminiKey, healthRequest)
-                        healthResponse.candidates?.firstOrNull()?.content?.parts?.firstOrNull()?.text
-                    } catch (e: Exception) {
-                        Log.e("PlantiaRepository", "Gemini health query failed", e)
-                        null
-                    }
-                } else null
-
-                var healthScore = 95
-                var healthStatus = "good"
-                var problemList = emptyList<DetectedProblem>()
-                var recommendationList = emptyList<Recommendation>()
-                var commonDiseases = emptyList<String>()
-                var funFact = apiMatch.description.take(120) + "..."
-
-                var finalPlantName = apiMatch.plantName
-                var finalScientificName = apiMatch.scientificName
-                var finalFamily = apiMatch.family
-
-                if (!healthResponseText.isNullOrBlank()) {
-                    try {
-                        val cleanJson = extractJson(healthResponseText)
-
-                        Log.d("PlantiaRepository", "Cleaned Gemini helper health response: $cleanJson")
-
-                        @JsonClass(generateAdapter = true)
-                        data class GeminiHealthResponsePortion(
-                            val health_score: Int = 95,
-                            val health_status: String = "good",
-                            val plant_name_correction: String? = null,
-                            val scientific_name_correction: String? = null,
-                            val family_correction: String? = null,
-                            val common_diseases: List<String> = emptyList(),
-                            val detected_problems: List<GeminiDetectedProblem> = emptyList(),
-                            val recommendations: List<GeminiRecommendation> = emptyList(),
-                            val fun_fact: String? = null
+                if (comprehensive != null) {
+                    // Gate (#7): never fabricate a fiche for a non-vegetal image.
+                    if (!comprehensive.is_vegetal) {
+                        Log.d("PlantiaRepository", "Vegetal gate rejected image: ${comprehensive.gate_reason}")
+                        return@withContext Result.failure(
+                            NonVegetalException(
+                                comprehensive.gate_reason.ifBlank {
+                                    "L'image sélectionnée ne semble pas représenter une plante ou un élément végétal compatible avec l'analyse."
+                                }
+                            )
                         )
-
-                        val healthAdapter = moshi.adapter(GeminiHealthResponsePortion::class.java)
-                        val parsedHealth = healthAdapter.fromJson(cleanJson)
-                        if (parsedHealth != null) {
-                            healthScore = parsedHealth.health_score
-                            healthStatus = parsedHealth.health_status
-                            commonDiseases = parsedHealth.common_diseases
-                            problemList = parsedHealth.detected_problems.map {
-                                DetectedProblem(it.type, it.severity, it.description)
-                            }
-                            recommendationList = parsedHealth.recommendations.map {
-                                Recommendation(it.priority, it.action, it.timing)
-                            }
-                            if (!parsedHealth.fun_fact.isNullOrBlank()) {
-                                funFact = parsedHealth.fun_fact
-                            }
-                            if (!parsedHealth.plant_name_correction.isNullOrBlank()) {
-                                finalPlantName = parsedHealth.plant_name_correction
-                            }
-                            if (!parsedHealth.scientific_name_correction.isNullOrBlank()) {
-                                finalScientificName = parsedHealth.scientific_name_correction
-                            }
-                            if (!parsedHealth.family_correction.isNullOrBlank()) {
-                                finalFamily = parsedHealth.family_correction
-                            }
-                        }
-                    } catch (e: Exception) {
-                        Log.e("PlantiaRepository", "Error parsing Gemini health response", e)
                     }
+                    val model = buildAnalysisFromComprehensive(
+                        comprehensive, plantNetResponse, plantNetCandidates, organ, bitmap
+                    )
+                    dao.insertAnalysis(model)
+                    return@withContext Result.success(model)
                 }
+                Log.w("PlantiaRepository", "Comprehensive Gemini analysis unavailable; falling back.")
+            }
 
-                val pType = Types.newParameterizedType(List::class.java, DetectedProblem::class.java)
-                val rType = Types.newParameterizedType(List::class.java, Recommendation::class.java)
-
-                val problemsJson = moshi.adapter<List<DetectedProblem>>(pType).toJson(problemList)
-                val recommendationsJson = moshi.adapter<List<Recommendation>>(rType).toJson(recommendationList)
-
+            // 3. Fallback (Gemini offline/unavailable/failed): keep the best Pl@ntNet
+            //    candidate and enrich it with Perenual/Trefle so the user still gets a
+            //    real identification and care sheet, just without the AI health diagnosis.
+            val topCandidate = plantNetCandidates.firstOrNull()
+            if (topCandidate != null) {
+                val sci = topCandidate.first
+                val commonName = commonNameForCandidate(plantNetResponse, sci)
+                val apiMatch = enrichMetadata(sci, commonName, topCandidate.second)
                 val id = UUID.randomUUID().toString()
                 val cachePath = saveBitmapToCache(bitmap, id)
+                val candidatesJson = buildCandidatesJson(
+                    retainedName = apiMatch.plantName,
+                    retainedSci = apiMatch.scientificName,
+                    retainedConfidence = topCandidate.second,
+                    geminiCandidates = emptyList(),
+                    plantNetCandidates = plantNetCandidates
+                )
                 val model = PlantAnalysis(
                     id = id,
-                    plantName = finalPlantName,
-                    scientificName = finalScientificName,
-                    family = finalFamily,
+                    plantName = apiMatch.plantName,
+                    scientificName = apiMatch.scientificName,
+                    family = apiMatch.family,
                     confidence = apiMatch.confidence,
-                    healthScore = healthScore,
-                    healthStatus = healthStatus,
+                    healthScore = 90,
+                    healthStatus = "good",
                     origin = apiMatch.origin,
                     habitat = apiMatch.habitat,
                     waterNeeds = apiMatch.waterNeeds,
@@ -540,161 +639,29 @@ class PlantiaRepository(
                     growthRate = apiMatch.growthRate,
                     toxicity = apiMatch.toxicity,
                     toxicityDetails = apiMatch.toxicityDetails,
-                    commonDiseasesString = commonDiseases.joinToString(", ").ifBlank { "Aucune maladie majeure identifiée" },
-                    problemsJson = problemsJson,
-                    recommendationsJson = recommendationsJson,
+                    commonDiseasesString = "Diagnostic sanitaire indisponible hors connexion IA",
+                    problemsJson = "[]",
+                    recommendationsJson = "[]",
                     careWatering = apiMatch.careWatering,
                     carePruning = apiMatch.carePruning,
                     careRepotting = apiMatch.careRepotting,
                     careFertilizing = apiMatch.careFertilizing,
                     description = apiMatch.description,
-                    funFact = funFact,
+                    funFact = "Identification fournie par Pl@ntNet. Relancez le scan avec l'IA active pour un diagnostic sanitaire détaillé.",
                     imageUrl = cachePath,
-                    ecosystemImagesJson = getEcosystemImageUrls(finalPlantName)
+                    ecosystemImagesJson = resolveReferenceImages(apiMatch.scientificName, apiMatch.plantName),
+                    candidatesJson = candidatesJson,
+                    identificationCertainty = if (topCandidate.second >= 55) "medium" else "low",
+                    analyzedOrgan = organ
                 )
-
-                // Save to room cache
                 dao.insertAnalysis(model)
                 return@withContext Result.success(model)
             }
 
-            // 5. Fallback: Full Gemini End-To-End (If Pl@ntNet has no reliable matches)
-            if (!isGeminiAvailable) {
-                Log.w("PlantiaRepository", "Pl@ntNet failed to identify and Gemini is missing. Falling back to universal model.")
-                val fallbackModel = generateUniversalFallbackAnalysis(presetName ?: "Espèce Non Identifiée", bitmap, true)
-                dao.insertAnalysis(fallbackModel)
-                return@withContext Result.success(fallbackModel)
-            }
-
-            Log.d("PlantiaRepository", "Pl@ntNet has no match. Fallback: Full Gemini End-to-End with ${bitmaps.size} image(s)...")
-            
-            val fallbackParts = mutableListOf<GeminiPart>()
-            fallbackParts.add(GeminiPart(text = "Analyse ces images de la même plante prises sous différents angles et retourne le JSON.${if (locationCtx != null) " User Location (GPS): $locationCtx (Use this context for region-specific toxicity risks and diseases if applicable)." else ""}"))
-            for (bmp in bitmaps) {
-                val outputStream = ByteArrayOutputStream()
-                bmp.compress(Bitmap.CompressFormat.JPEG, 80, outputStream)
-                val bytes = outputStream.toByteArray()
-                val base64Data = Base64.encodeToString(bytes, Base64.NO_WRAP)
-                fallbackParts.add(GeminiPart(inlineData = GeminiInlineData(mimeType = customMimeType, data = base64Data)))
-            }
-            val content = GeminiContent(parts = fallbackParts)
-
-            val request = GeminiRequest(
-                contents = listOf(content),
-                generationConfig = GeminiGenerationConfig(
-                    responseMimeType = "application/json",
-                    temperature = 0.1f
-                ),
-                systemInstruction = GeminiContent(
-                    parts = listOf(GeminiPart(text = GeminiPrompts.PLANT_ANALYSIS_SYSTEM_PROMPT))
-                )
-            )
-
-            val response = try {
-                GeminiRetrofitClient.service.generateContent(geminiKey, request)
-            } catch (e: Exception) {
-                Log.e("PlantiaRepository", "Full Gemini query failed", e)
-                val isConnInterrupted = e is java.io.IOException || e is java.net.SocketTimeoutException || e.localizedMessage?.contains("connect", ignoreCase = true) == true
-                val fallbackModel = generateUniversalFallbackAnalysis(presetName ?: "Espèce Inconnue", bitmap, isConnInterrupted)
-                dao.insertAnalysis(fallbackModel)
-                return@withContext Result.success(fallbackModel)
-            }
-            
-            val responseText = response.candidates?.firstOrNull()?.content?.parts?.firstOrNull()?.text
-                ?: return@withContext Result.failure(Exception("L'intelligence artificielle n'a pas renvoyé de réponse."))
-
-            val cleanJson = extractJson(responseText)
-
-            Log.d("PlantiaRepository", "Cleaned Gemini Response (fallback): $cleanJson")
-
-            val adapter = moshi.adapter(GeminiAnalysisResponse::class.java)
-            val parsed = adapter.fromJson(cleanJson)
-                ?: return@withContext Result.failure(Exception("Impossible d'interpréter les résultats de l'analyse."))
-
-            if (parsed.error != null) {
-                if (parsed.error == "NO_PLANT_DETECTED") {
-                    val id = UUID.randomUUID().toString()
-                    val cachePath = saveBitmapToCache(bitmap, id)
-                    val noPlantModel = PlantAnalysis(
-                        id = id,
-                        plantName = "Plante non détectée",
-                        scientificName = "Non applicable",
-                        family = "Inconnue",
-                        confidence = 0.0,
-                        healthScore = 0,
-                        healthStatus = "inconnu",
-                        origin = "Veuillez prendre une photo plus nette de votre plante",
-                        habitat = "Le sujet est flou, éloigné, ou ne correspond pas à une plante identifiable.",
-                        waterNeeds = "Inconnu",
-                        lightNeeds = "Inconnu",
-                        growthRate = "Inconnu",
-                        toxicity = "Inconnu",
-                        toxicityDetails = "Nous ne pouvons pas analyser un élément qui n'est pas une plante ou qui est trop flou.",
-                        commonDiseasesString = "Aucune",
-                        problemsJson = "[]",
-                        recommendationsJson = "[]",
-                        careWatering = "Veuillez réessayer avec une photo bien éclairée d'une feuille, tige ou fleur.",
-                        carePruning = "-",
-                        careRepotting = "-",
-                        careFertilizing = "-",
-                        description = "⚠️ Plantia n'a identifié aucune plante exploitable sur vos images. Assurez-vous que l'objectif soit net et centré sur le végétal (pas de fausse plante ni de fond trop encombré).",
-                        funFact = "Même les meilleures IA ont parfois besoin de lunettes ! Rapprochez votre appareil pour une nouvelle capture de cette belle plante.",
-                        imageUrl = cachePath,
-                        ecosystemImagesJson = "[]"
-                    )
-                    dao.insertAnalysis(noPlantModel)
-                    return@withContext Result.success(noPlantModel)
-                }
-                return@withContext Result.failure(Exception(parsed.message ?: "Erreur d'analyse."))
-            }
-
-            val id = UUID.randomUUID().toString()
-
-            val problemList = parsed.detected_problems?.map { 
-                DetectedProblem(it.type, it.severity, it.description) 
-            } ?: emptyList()
-
-            val recommendationList = parsed.recommendations?.map {
-                Recommendation(it.priority, it.action, it.timing)
-            } ?: emptyList()
-
-            val pType = Types.newParameterizedType(List::class.java, DetectedProblem::class.java)
-            val rType = Types.newParameterizedType(List::class.java, Recommendation::class.java)
-
-            val problemsJson = moshi.adapter<List<DetectedProblem>>(pType).toJson(problemList)
-            val recommendationsJson = moshi.adapter<List<Recommendation>>(rType).toJson(recommendationList)
-
-            val cachePath = saveBitmapToCache(bitmap, id)
-            val model = PlantAnalysis(
-                id = id,
-                plantName = parsed.plant_name,
-                scientificName = parsed.scientific_name,
-                family = parsed.family,
-                confidence = parsed.confidence,
-                healthScore = parsed.health_score,
-                healthStatus = parsed.health_status,
-                origin = parsed.origin,
-                habitat = parsed.habitat,
-                waterNeeds = parsed.water_needs,
-                lightNeeds = parsed.light_needs,
-                growthRate = parsed.growth_rate,
-                toxicity = parsed.toxicity,
-                toxicityDetails = parsed.toxicity_details,
-                commonDiseasesString = parsed.common_diseases.joinToString(", "),
-                problemsJson = problemsJson,
-                recommendationsJson = recommendationsJson,
-                careWatering = parsed.care_instructions?.watering_frequency ?: "Selon les besoins du sol",
-                carePruning = parsed.care_instructions?.pruning ?: "Retirer les feuilles mortes",
-                careRepotting = parsed.care_instructions?.repotting ?: "Tous les 1 à 2 ans",
-                careFertilizing = parsed.care_instructions?.fertilizing ?: "Au printemps",
-                description = parsed.description,
-                funFact = parsed.fun_fact,
-                imageUrl = cachePath,
-                ecosystemImagesJson = getEcosystemImageUrls(parsed.plant_name)
-            )
-
-            dao.insertAnalysis(model)
-            Result.success(model)
+            // 4. Nothing could be identified — safe universal fiche.
+            val fallbackModel = generateUniversalFallbackAnalysis(presetName ?: "Espèce Non Identifiée", bitmap, !isGeminiAvailable)
+            dao.insertAnalysis(fallbackModel)
+            return@withContext Result.success(fallbackModel)
         } catch (e: Exception) {
             Log.e("PlantiaRepository", "Analysis failed, generating safe universal fallback model", e)
             val isConnInterrupted = e is java.io.IOException || e is java.net.SocketTimeoutException || e is java.net.UnknownHostException || e.localizedMessage?.contains("connect", ignoreCase = true) == true || e.localizedMessage?.contains("503", ignoreCase = true) == true
@@ -973,6 +940,106 @@ class PlantiaRepository(
             val fallbackModel = generateUniversalFallbackAnalysis(queryName, null)
             dao.insertAnalysis(fallbackModel)
             Result.success(fallbackModel)
+        }
+    }
+
+    /**
+     * Records a user's correction of a misidentified plant. The fiche is updated
+     * immediately (we trust the user for display) and the correction is stored so
+     * future scans of the same wrong species reuse it. Verification runs separately.
+     */
+    suspend fun submitCorrection(
+        analysisId: String,
+        correctedName: String,
+        correctedScientificName: String,
+        note: String
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        try {
+            val existing = dao.getAnalysisById(analysisId)
+                ?: return@withContext Result.failure(Exception("Analyse introuvable"))
+            val originalKey = existing.scientificName.lowercase().trim()
+            val newName = correctedName.trim().ifBlank { existing.plantName }
+            val newSci = correctedScientificName.trim().ifBlank { existing.scientificName }
+
+            dao.insertAnalysis(
+                existing.copy(
+                    plantName = newName,
+                    scientificName = newSci,
+                    isUserCorrected = true,
+                    correctionNote = note.trim(),
+                    verificationStatus = "pending"
+                )
+            )
+
+            dao.insertCorrection(
+                PlantCorrection(
+                    id = UUID.randomUUID().toString(),
+                    originalKey = originalKey,
+                    correctedName = newName,
+                    correctedScientificName = newSci,
+                    note = note.trim(),
+                    verified = false
+                )
+            )
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Log.e("PlantiaRepository", "submitCorrection failed", e)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Background check of a user correction against the botanical databases. If the
+     * corrected name is found, the fiche is enriched with authoritative data and
+     * marked "confirmed"; otherwise it is marked "unconfirmed".
+     */
+    suspend fun verifyCorrectedPlant(analysisId: String) = withContext(Dispatchers.IO) {
+        try {
+            val analysis = dao.getAnalysisById(analysisId) ?: return@withContext
+            val query = analysis.scientificName.ifBlank { analysis.plantName }
+
+            val perenualPlant = try {
+                PlantApisService.searchPerenualSpeciesList(query)?.data?.firstOrNull()
+            } catch (e: Exception) { null }
+            val details = perenualPlant?.id?.let {
+                try { PlantApisService.getPerenualDetails(it) } catch (e: Exception) { null }
+            }
+            val trefle = if (details == null) {
+                try { PlantApisService.searchTrefle(query)?.data?.firstOrNull() } catch (e: Exception) { null }
+            } else null
+
+            if (perenualPlant != null || trefle != null) {
+                val apiMatch = PlantApisService.buildMetadataMatch(
+                    scientificName = perenualPlant?.scientific_name?.firstOrNull() ?: analysis.scientificName,
+                    commonName = perenualPlant?.common_name ?: analysis.plantName,
+                    scoreConfidence = 100.0,
+                    perenualData = perenualPlant,
+                    perenualDetails = details,
+                    treflePlant = trefle
+                )
+                dao.insertAnalysis(
+                    analysis.copy(
+                        family = apiMatch.family.ifBlank { analysis.family },
+                        origin = apiMatch.origin.ifBlank { analysis.origin },
+                        waterNeeds = apiMatch.waterNeeds,
+                        lightNeeds = apiMatch.lightNeeds,
+                        toxicity = apiMatch.toxicity,
+                        toxicityDetails = apiMatch.toxicityDetails,
+                        careWatering = apiMatch.careWatering,
+                        careRepotting = apiMatch.careRepotting,
+                        carePruning = apiMatch.carePruning,
+                        careFertilizing = apiMatch.careFertilizing,
+                        description = if (apiMatch.description.isNotBlank()) apiMatch.description else analysis.description,
+                        verificationStatus = "confirmed"
+                    )
+                )
+                dao.markCorrectionVerified(analysis.scientificName, true)
+            } else {
+                dao.updateVerificationStatus(analysisId, "unconfirmed")
+            }
+        } catch (e: Exception) {
+            Log.e("PlantiaRepository", "verifyCorrectedPlant failed", e)
+            try { dao.updateVerificationStatus(analysisId, "unconfirmed") } catch (_: Exception) {}
         }
     }
 

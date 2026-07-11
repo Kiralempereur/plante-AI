@@ -30,3 +30,13 @@ val HealthWarning = Color(0xFFF57F17)
 val HealthCritical = Color(0xFFBF360C)
 val HealthUnknown = Color(0xFF546E7A)
 
+// Expressive premium accents (Material 3 Expressive direction, 2026 refresh).
+// Used for hero surfaces, glass highlights, CTAs and the animated nav indicator.
+val BrandGreenVivid = Color(0xFF31C88A)
+val BrandGreenNeon = Color(0xFF4FE0A0)
+val BrandLime = Color(0xFFCBF56A)
+val BrandGold = Color(0xFFFFC65C)
+val BrandSky = Color(0xFF5EC4FF)
+val GlassStroke = Color(0x1AFFFFFF)      // subtle white hairline for glass edges
+val GlassFill = Color(0x14FFFFFF)        // translucent fill for glass surfaces
+

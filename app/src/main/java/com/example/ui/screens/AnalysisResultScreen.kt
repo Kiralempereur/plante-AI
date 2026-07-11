@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Chat
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -19,8 +20,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -28,16 +27,27 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.DetectedProblem
 import com.example.data.model.PlantAnalysis
+import com.example.data.model.PlantCandidate
 import com.example.data.model.Recommendation
+import com.example.data.model.VitalityCriterion
+import com.example.ui.components.FamilyAnimation3D
+import com.example.ui.components.GrowthAnimation3D
+import com.example.ui.components.OriginAnimation3D
+import com.example.ui.components.SunlightAnimation3D
+import com.example.ui.components.ToxicityAnimation3D
+import com.example.ui.components.WateringAnimation3D
+import com.example.ui.components.isPlantToxic
 import com.example.ui.theme.*
 import com.example.ui.viewmodel.PlantiaViewModel
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -49,7 +59,8 @@ fun AnalysisResultScreen(
 ) {
     val context = LocalContext.current
     var activeDetailItem by remember { mutableStateOf<String?>(null) }
-    
+    var showReportDialog by remember { mutableStateOf(false) }
+
     // Load selected analysis
     LaunchedEffect(analysisId) {
         viewModel.loadSelectedAnalysis(analysisId)
@@ -97,6 +108,27 @@ fun AnalysisResultScreen(
         try {
             val type = Types.newParameterizedType(List::class.java, Recommendation::class.java)
             moshi.adapter<List<Recommendation>>(type).fromJson(plant.recommendationsJson) ?: emptyList()
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    // Ranked identification candidates with confidence % (#1)
+    val candidatesList = remember(plant) {
+        try {
+            val type = Types.newParameterizedType(List::class.java, PlantCandidate::class.java)
+            moshi.adapter<List<PlantCandidate>>(type).fromJson(plant.candidatesJson) ?: emptyList()
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    // Per-criterion vitality breakdown backing the explainable health score (#2)
+    val vitalityCriteria = remember(plant) {
+        try {
+            val type = Types.newParameterizedType(List::class.java, VitalityCriterion::class.java)
+            (moshi.adapter<List<VitalityCriterion>>(type).fromJson(plant.vitalityBreakdownJson) ?: emptyList())
+                .filter { it.applicable }
         } catch (e: Exception) {
             emptyList()
         }
@@ -153,7 +185,7 @@ fun AnalysisResultScreen(
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.surface)
             ) {
-                Icon(Icons.Rounded.ArrowBack, contentDescription = "Retour", tint = BrandGreenPrimary)
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Retour", tint = BrandGreenPrimary)
             }
 
             Text(
@@ -261,19 +293,66 @@ fun AnalysisResultScreen(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Confidence Match
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(100.dp))
-                        .background(BrandGreenContainer.copy(alpha = 0.3f))
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                // Confidence Match + verification state
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    val displayConfidence = if (plant.confidence > 1.0) plant.confidence.toInt() else (plant.confidence * 100).toInt()
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(100.dp))
+                            .background(BrandGreenContainer.copy(alpha = 0.3f))
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        val displayConfidence = if (plant.confidence > 1.0) plant.confidence.toInt() else (plant.confidence * 100).toInt()
+                        Text(
+                            text = "Confiance : $displayConfidence%",
+                            color = BrandGreenPrimary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    if (plant.isUserCorrected) {
+                        val (badgeText, badgeColor) = when (plant.verificationStatus) {
+                            "confirmed" -> "✓ Corrigé & vérifié" to HealthExcellent
+                            "unconfirmed" -> "Corrigé (non confirmé)" to HealthWarning
+                            else -> "Corrigé · vérification…" to BrandGreenSecondary
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(100.dp))
+                                .background(badgeColor.copy(alpha = 0.15f))
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = badgeText,
+                                color = badgeColor,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Report a wrong identification
+                TextButton(
+                    onClick = { showReportDialog = true },
+                    modifier = Modifier.testTag("report_wrong_plant")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.EditNote,
+                        contentDescription = null,
+                        tint = BrandGreenSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Confiance : $displayConfidence% match",
-                        color = BrandGreenPrimary,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold
+                        text = "Ce n'est pas la bonne plante ?",
+                        color = BrandGreenSecondary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
             }
@@ -348,6 +427,168 @@ fun AnalysisResultScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
+            // --- Identification confidence & plausible alternative species (#1) ---
+            if (candidatesList.isNotEmpty()) {
+                val certaintyLabel = when (plant.identificationCertainty) {
+                    "high" -> "Identification fiable"
+                    "low" -> "Identification à confirmer"
+                    else -> "Identification probable"
+                }
+                val certaintyColor = when (plant.identificationCertainty) {
+                    "high" -> HealthExcellent
+                    "low" -> HealthWarning
+                    else -> HealthGood
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                        .padding(16.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Verified, contentDescription = null, tint = certaintyColor, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(certaintyLabel, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = certaintyColor)
+                    }
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "Espèces plausibles retenues par l'analyse :",
+                        fontSize = 11.sp,
+                        color = Color.Gray
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    candidatesList.forEachIndexed { idx, c ->
+                        val conf = c.confidence.coerceIn(0.0, 100.0)
+                        Column(modifier = Modifier.padding(bottom = 8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = (if (idx == 0) "★ " else "") + c.plantName +
+                                        (if (c.scientificName.isNotBlank() && !c.scientificName.equals(c.plantName, true)) "  ·  ${c.scientificName}" else ""),
+                                    fontSize = 12.sp,
+                                    fontWeight = if (idx == 0) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (idx == 0) BrandGreenPrimary else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "${conf.roundToInt()}%",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (idx == 0) BrandGreenPrimary else Color.Gray
+                                )
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(6.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Gray.copy(alpha = 0.2f))
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth((conf / 100.0).toFloat())
+                                        .height(6.dp)
+                                        .clip(CircleShape)
+                                        .background(if (idx == 0) BrandGreenPrimary else BrandGreenPrimary.copy(alpha = 0.4f))
+                                )
+                            }
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+            }
+
+            // --- Explainable vitality breakdown, criterion by criterion (#2) ---
+            if (vitalityCriteria.isNotEmpty()) {
+                Text(
+                    text = "Détail de la vitalité (${vitalityCriteria.size} critères évalués)",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = BrandGreenPrimary,
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                        .padding(16.dp)
+                ) {
+                    if (plant.vitalitySummary.isNotBlank()) {
+                        Text(
+                            text = plant.vitalitySummary,
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
+                            lineHeight = 17.sp
+                        )
+                        Spacer(Modifier.height(14.dp))
+                    }
+                    vitalityCriteria.forEach { c ->
+                        val col = when {
+                            c.score >= 75 -> HealthExcellent
+                            c.score >= 50 -> HealthGood
+                            c.score >= 30 -> HealthWarning
+                            else -> HealthCritical
+                        }
+                        Column(modifier = Modifier.padding(bottom = 10.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = c.label,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = "${c.score}/100",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = col
+                                )
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(6.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.Gray.copy(alpha = 0.2f))
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(c.score / 100f)
+                                        .height(6.dp)
+                                        .clip(CircleShape)
+                                        .background(col)
+                                )
+                            }
+                            if (c.note.isNotBlank()) {
+                                Spacer(Modifier.height(3.dp))
+                                Text(
+                                    text = c.note,
+                                    fontSize = 10.sp,
+                                    color = Color.Gray,
+                                    lineHeight = 13.sp
+                                )
+                            }
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+            }
+
             // Botanical Care Technical Sheet grid
             Text(
                 text = "Fiche Technique Botanique (Cliquez pour details)",
@@ -369,7 +610,7 @@ fun AnalysisResultScreen(
                 AnimatedCardEntrance(index = 0, modifier = itemModifier) {
                     MetricGridItem(
                         title = "Arrosage",
-                        value = plant.waterNeeds.uppercase(),
+                        value = plant.waterNeeds.substringBefore("(").trim().uppercase(),
                         icon = Icons.Rounded.WaterDrop,
                         iconColor = Color(0xFF2196F3),
                         modifier = Modifier.fillMaxWidth(),
@@ -380,7 +621,7 @@ fun AnalysisResultScreen(
                 AnimatedCardEntrance(index = 1, modifier = itemModifier) {
                     MetricGridItem(
                         title = "Lumière",
-                        value = plant.lightNeeds.uppercase(),
+                        value = plant.lightNeeds.substringBefore("(").trim().uppercase(),
                         icon = Icons.Rounded.WbSunny,
                         iconColor = Color(0xFFFFBF00),
                         modifier = Modifier.fillMaxWidth(),
@@ -399,7 +640,7 @@ fun AnalysisResultScreen(
                     )
                 }
 
-                val isToxic = plant.toxicity.lowercase() != "none"
+                val isToxic = isPlantToxic(plant.toxicity)
                 AnimatedCardEntrance(index = 3, modifier = itemModifier) {
                     MetricGridItem(
                         title = "Toxicité",
@@ -635,6 +876,111 @@ fun AnalysisResultScreen(
             onDismiss = { activeDetailItem = null }
         )
     }
+
+    if (showReportDialog) {
+        ReportCorrectionDialog(
+            currentName = plant.plantName,
+            currentScientificName = plant.scientificName,
+            onDismiss = { showReportDialog = false },
+            onSubmit = { name, sci, note ->
+                viewModel.submitCorrection(plant.id, name, sci, note)
+                showReportDialog = false
+                Toast.makeText(
+                    context,
+                    "Merci ! Correction enregistrée. Vérification botanique en cours…",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        )
+    }
+}
+
+@Composable
+fun ReportCorrectionDialog(
+    currentName: String,
+    currentScientificName: String,
+    onDismiss: () -> Unit,
+    onSubmit: (name: String, scientificName: String, note: String) -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    var scientificName by remember { mutableStateOf("") }
+    var note by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(Icons.Rounded.Spa, contentDescription = null, tint = BrandGreenPrimary, modifier = Modifier.size(32.dp))
+        },
+        title = {
+            Text(
+                text = "Corriger l'identification",
+                fontWeight = FontWeight.Bold,
+                color = BrandGreenPrimary,
+                fontSize = 18.sp
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "L'app a proposé « $currentName » ($currentScientificName). Donnez le vrai nom : la fiche est mise à jour, vérifiée en arrière-plan, et l'app s'en souviendra.",
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
+                    lineHeight = 18.sp
+                )
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Nom correct (ex : Pothos doré)") },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = BrandGreenPrimary,
+                        focusedLabelColor = BrandGreenPrimary
+                    ),
+                    modifier = Modifier.fillMaxWidth().testTag("correction_name_input")
+                )
+                OutlinedTextField(
+                    value = scientificName,
+                    onValueChange = { scientificName = it },
+                    label = { Text("Nom scientifique (optionnel)") },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = BrandGreenPrimary,
+                        focusedLabelColor = BrandGreenPrimary
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = note,
+                    onValueChange = { note = it },
+                    label = { Text("Infos utiles (optionnel)") },
+                    minLines = 2,
+                    maxLines = 4,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = BrandGreenPrimary,
+                        focusedLabelColor = BrandGreenPrimary
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSubmit(name.trim(), scientificName.trim(), note.trim()) },
+                enabled = name.isNotBlank(),
+                colors = ButtonDefaults.buttonColors(containerColor = BrandGreenPrimary),
+                shape = RoundedCornerShape(100.dp)
+            ) {
+                Text("Enregistrer", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Annuler", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
+            }
+        },
+        containerColor = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(24.dp)
+    )
 }
 
 @Composable
@@ -728,18 +1074,23 @@ fun MetricGridItem(
                 )
             }
             Spacer(modifier = Modifier.width(10.dp))
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
                     color = Color.Gray,
                     fontSize = 10.sp,
-                    fontWeight = FontWeight.Medium
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = value,
                     color = textColor,
                     fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    lineHeight = 14.sp
                 )
             }
         }
@@ -793,7 +1144,7 @@ fun CareDetailDialog(
                     "Arrosage" -> Color(0xFF2196F3)
                     "Lumière" -> Color(0xFFFFBF00)
                     "Croissance" -> BrandGreenPrimary
-                    "Toxicité" -> if (plant.toxicity.lowercase() != "none") Color.Red else Color.Gray
+                    "Toxicité" -> if (isPlantToxic(plant.toxicity)) Color.Red else Color.Gray
                     "Famille" -> SoftTeal80
                     else -> BrandGreenSecondary
                 }
@@ -831,12 +1182,12 @@ fun CareDetailDialog(
                     contentAlignment = Alignment.Center
                 ) {
                     when (itemType) {
-                        "Arrosage" -> WateringAnimation()
-                        "Lumière" -> SunlightAnimation()
-                        "Croissance" -> GrowthAnimation()
-                        "Toxicité" -> ToxicityAnimation(isToxic = plant.toxicity.lowercase() != "none")
-                        "Famille" -> FamilyAnimation()
-                        else -> OriginAnimation()
+                        "Arrosage" -> WateringAnimation3D()
+                        "Lumière" -> SunlightAnimation3D()
+                        "Croissance" -> GrowthAnimation3D()
+                        "Toxicité" -> ToxicityAnimation3D(isToxic = isPlantToxic(plant.toxicity))
+                        "Famille" -> FamilyAnimation3D()
+                        else -> OriginAnimation3D()
                     }
                 }
 
@@ -890,381 +1241,4 @@ fun CareDetailDialog(
         shape = RoundedCornerShape(24.dp),
         containerColor = MaterialTheme.colorScheme.surface
     )
-}
-
-@Composable
-fun WateringAnimation() {
-    val infiniteTransition = rememberInfiniteTransition(label = "watering")
-    val tiltAngle by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 35f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1400, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "tilt"
-    )
-    val dropTranslation by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1400, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "drops"
-    )
-
-    Canvas(modifier = Modifier.size(120.dp)) {
-        val w = size.width
-        val h = size.height
-
-        // Little pot at bottom
-        val potPath = androidx.compose.ui.graphics.Path().apply {
-            moveTo(w * 0.4f, h * 0.78f)
-            lineTo(w * 0.6f, h * 0.78f)
-            lineTo(w * 0.65f, h * 0.95f)
-            lineTo(w * 0.35f, h * 0.95f)
-            close()
-        }
-        drawPath(
-            path = potPath,
-            color = Color(0xFF8D6E63)
-        )
-        // Green plant sprout in pot
-        drawCircle(
-            color = Color(0xFF4CAF50),
-            radius = 12.dp.toPx(),
-            center = androidx.compose.ui.geometry.Offset(w * 0.5f, h * 0.72f)
-        )
-
-        // Watering can body rotated by tiltAngle
-        rotate(degrees = tiltAngle, pivot = androidx.compose.ui.geometry.Offset(w * 0.3f, h * 0.4f)) {
-            // Main body
-            drawRoundRect(
-                color = Color(0xFF00ACC1),
-                topLeft = androidx.compose.ui.geometry.Offset(w * 0.15f, h * 0.25f),
-                size = androidx.compose.ui.geometry.Size(w * 0.3f, h * 0.25f),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(6.dp.toPx(), 6.dp.toPx())
-            )
-            // Spout
-            val spoutPath = androidx.compose.ui.graphics.Path().apply {
-                moveTo(w * 0.45f, h * 0.35f)
-                lineTo(w * 0.68f, h * 0.24f)
-                lineTo(w * 0.68f, h * 0.29f)
-                lineTo(w * 0.45f, h * 0.42f)
-                close()
-            }
-            drawPath(path = spoutPath, color = Color(0xFF00ACC1))
-        }
-
-        // Water droplets flowing down from spout output
-        val dripStart = androidx.compose.ui.geometry.Offset(w * 0.64f, h * 0.32f)
-        val dripEnd = androidx.compose.ui.geometry.Offset(w * 0.50f, h * 0.68f)
-        
-        val currX = dripStart.x + (dripEnd.x - dripStart.x) * dropTranslation
-        val currY = dripStart.y + (dripEnd.y - dripStart.y) * dropTranslation
-
-        if (tiltAngle > 10f) {
-            drawCircle(
-                color = Color(0xFF2196F3),
-                radius = 5.dp.toPx(),
-                center = androidx.compose.ui.geometry.Offset(currX, currY)
-            )
-            drawCircle(
-                color = Color(0xFF2196F3).copy(alpha = 0.6f),
-                radius = 4.dp.toPx(),
-                center = androidx.compose.ui.geometry.Offset(
-                    dripStart.x + (dripEnd.x - dripStart.x) * ((dropTranslation + 0.33f) % 1.0f),
-                    dripStart.y + (dripEnd.y - dripStart.y) * ((dropTranslation + 0.33f) % 1.0f)
-                )
-            )
-            drawCircle(
-                color = Color(0xFF2196F3).copy(alpha = 0.4f),
-                radius = 3.dp.toPx(),
-                center = androidx.compose.ui.geometry.Offset(
-                    dripStart.x + (dripEnd.x - dripStart.x) * ((dropTranslation + 0.66f) % 1.0f),
-                    dripStart.y + (dripEnd.y - dripStart.y) * ((dropTranslation + 0.66f) % 1.0f)
-                )
-            )
-        }
-    }
-}
-
-@Composable
-fun SunlightAnimation() {
-    val infiniteTransition = rememberInfiniteTransition(label = "sunlight")
-    val angle by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(8000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "rotate"
-    )
-    val pulseScale by infiniteTransition.animateFloat(
-        initialValue = 0.95f,
-        targetValue = 1.1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1500, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulse"
-    )
-
-    Canvas(modifier = Modifier.size(120.dp)) {
-        val w = size.width
-        val h = size.height
-
-        rotate(degrees = angle, pivot = androidx.compose.ui.geometry.Offset(w * 0.5f, h * 0.35f)) {
-            for (i in 0 until 8) {
-                rotate(degrees = i * 45f, pivot = androidx.compose.ui.geometry.Offset(w * 0.5f, h * 0.35f)) {
-                    drawLine(
-                        color = Color(0xFFFFB300),
-                        start = androidx.compose.ui.geometry.Offset(w * 0.5f, h * 0.18f),
-                        end = androidx.compose.ui.geometry.Offset(w * 0.5f, h * 0.12f),
-                        strokeWidth = 4.dp.toPx(),
-                        cap = StrokeCap.Round
-                    )
-                }
-            }
-        }
-
-        // Sun globe pulsing
-        drawCircle(
-            color = Color(0xFFFFD54F),
-            radius = 20.dp.toPx() * pulseScale,
-            center = androidx.compose.ui.geometry.Offset(w * 0.5f, h * 0.35f)
-        )
-
-        // Leaf receiving sunlight at bottom
-        drawCircle(
-            color = Color(0xFF81C784),
-            radius = 16.dp.toPx(),
-            center = androidx.compose.ui.geometry.Offset(w * 0.5f, h * 0.8f)
-        )
-    }
-}
-
-@Composable
-fun GrowthAnimation() {
-    val infiniteTransition = rememberInfiniteTransition(label = "growth")
-    val growthValue by infiniteTransition.animateFloat(
-        initialValue = 0.3f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2800, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "scale"
-    )
-
-    Canvas(modifier = Modifier.size(120.dp)) {
-        val w = size.width
-        val h = size.height
-
-        // Soil
-        drawRect(
-            color = Color(0xFF6D4C41),
-            topLeft = androidx.compose.ui.geometry.Offset(0f, h * 0.85f),
-            size = androidx.compose.ui.geometry.Size(w, h * 0.15f)
-        )
-
-        // Stem
-        val stemTopY = h * 0.85f - (h * 0.55f * growthValue)
-        drawLine(
-            color = Color(0xFF2E7D32),
-            start = androidx.compose.ui.geometry.Offset(w * 0.5f, h * 0.85f),
-            end = androidx.compose.ui.geometry.Offset(w * 0.5f, stemTopY),
-            strokeWidth = 6.dp.toPx(),
-            cap = StrokeCap.Round
-        )
-
-        // Sprouting leaves
-        if (growthValue > 0.5f) {
-            drawOval(
-                color = Color(0xFF4CAF50),
-                topLeft = androidx.compose.ui.geometry.Offset(w * 0.5f, h * 0.68f),
-                size = androidx.compose.ui.geometry.Size(16.dp.toPx(), 8.dp.toPx())
-            )
-        }
-        if (growthValue > 0.8f) {
-            drawOval(
-                color = Color(0xFF4CAF50),
-                topLeft = androidx.compose.ui.geometry.Offset(w * 0.5f - 16.dp.toPx(), h * 0.52f),
-                size = androidx.compose.ui.geometry.Size(16.dp.toPx(), 8.dp.toPx())
-            )
-        }
-    }
-}
-
-@Composable
-fun ToxicityAnimation(isToxic: Boolean) {
-    val infiniteTransition = rememberInfiniteTransition(label = "toxicity")
-    val pulseScale by infiniteTransition.animateFloat(
-        initialValue = 0.92f,
-        targetValue = 1.08f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1200, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulse"
-    )
-
-    Canvas(modifier = Modifier.size(120.dp)) {
-        val w = size.width
-        val h = size.height
-        val shieldColor = if (isToxic) Color(0xFFE53935) else Color(0xFF4CAF50)
-
-        // Shield glowing background
-        drawCircle(
-            color = shieldColor.copy(alpha = 0.15f),
-            radius = 35.dp.toPx() * pulseScale,
-            center = androidx.compose.ui.geometry.Offset(w * 0.5f, h * 0.5f)
-        )
-
-        drawCircle(
-            color = shieldColor,
-            radius = 20.dp.toPx(),
-            center = androidx.compose.ui.geometry.Offset(w * 0.5f, h * 0.5f),
-            style = Stroke(width = 4.dp.toPx())
-        )
-
-        if (isToxic) {
-            drawLine(
-                color = Color(0xFFE53935),
-                start = androidx.compose.ui.geometry.Offset(w * 0.44f, h * 0.44f),
-                end = androidx.compose.ui.geometry.Offset(w * 0.56f, h * 0.56f),
-                strokeWidth = 4.dp.toPx(),
-                cap = StrokeCap.Round
-            )
-            drawLine(
-                color = Color(0xFFE53935),
-                start = androidx.compose.ui.geometry.Offset(w * 0.56f, h * 0.44f),
-                end = androidx.compose.ui.geometry.Offset(w * 0.44f, h * 0.56f),
-                strokeWidth = 4.dp.toPx(),
-                cap = StrokeCap.Round
-            )
-        } else {
-            val checkPath = androidx.compose.ui.graphics.Path().apply {
-                moveTo(w * 0.43f, h * 0.5f)
-                lineTo(w * 0.48f, h * 0.56f)
-                lineTo(w * 0.59f, h * 0.42f)
-            }
-            drawPath(
-                path = checkPath,
-                color = Color(0xFF4CAF50),
-                style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round)
-            )
-        }
-    }
-}
-
-@Composable
-fun FamilyAnimation() {
-    val infiniteTransition = rememberInfiniteTransition(label = "family")
-    val alpha by infiniteTransition.animateFloat(
-        initialValue = 0.4f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1800, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "alpha"
-    )
-
-    Canvas(modifier = Modifier.size(120.dp)) {
-        val w = size.width
-        val h = size.height
-
-        // Branching stem skeleton
-        drawLine(
-            color = Color(0xFF5D4037),
-            start = androidx.compose.ui.geometry.Offset(w * 0.5f, h * 0.85f),
-            end = androidx.compose.ui.geometry.Offset(w * 0.5f, h * 0.5f),
-            strokeWidth = 5.dp.toPx(),
-            cap = StrokeCap.Round
-        )
-
-        drawLine(
-            color = Color(0xFF5D4037),
-            start = androidx.compose.ui.geometry.Offset(w * 0.5f, h * 0.6f),
-            end = androidx.compose.ui.geometry.Offset(w * 0.32f, h * 0.42f),
-            strokeWidth = 4.dp.toPx(),
-            cap = StrokeCap.Round
-        )
-
-        drawLine(
-            color = Color(0xFF5D4037),
-            start = androidx.compose.ui.geometry.Offset(w * 0.5f, h * 0.55f),
-            end = androidx.compose.ui.geometry.Offset(w * 0.68f, h * 0.4f),
-            strokeWidth = 4.dp.toPx(),
-            cap = StrokeCap.Round
-        )
-
-        // Pulsing leaves
-        drawCircle(
-            color = Color(0xFF4CAF50).copy(alpha = alpha),
-            radius = 12.dp.toPx(),
-            center = androidx.compose.ui.geometry.Offset(w * 0.32f, h * 0.4f)
-        )
-        drawCircle(
-            color = Color(0xFF4CAF50).copy(alpha = alpha),
-            radius = 14.dp.toPx(),
-            center = androidx.compose.ui.geometry.Offset(w * 0.68f, h * 0.38f)
-        )
-        drawCircle(
-            color = Color(0xFF81C784).copy(alpha = alpha),
-            radius = 15.dp.toPx(),
-            center = androidx.compose.ui.geometry.Offset(w * 0.5f, h * 0.45f)
-        )
-    }
-}
-
-@Composable
-fun OriginAnimation() {
-    val infiniteTransition = rememberInfiniteTransition(label = "origin")
-    val rotation by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(8000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "rotate"
-    )
-
-    Canvas(modifier = Modifier.size(120.dp)) {
-        val w = size.width
-        val h = size.height
-
-        drawCircle(
-            color = Color(0xFF00ACC1).copy(alpha = 0.1f),
-            radius = 45.dp.toPx()
-        )
-
-        drawCircle(
-            color = Color(0xFF00ACC1),
-            radius = 35.dp.toPx(),
-            style = Stroke(width = 3.dp.toPx())
-        )
-
-        withTransform({
-            rotate(degrees = rotation, pivot = androidx.compose.ui.geometry.Offset(w * 0.5f, h * 0.5f))
-        }) {
-            drawCircle(
-                color = Color(0xFF4DD0E1),
-                radius = 20.dp.toPx(),
-                style = Stroke(
-                    width = 1.dp.toPx(),
-                    pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f)
-                )
-            )
-            drawCircle(
-                color = Color.Red,
-                radius = 5.dp.toPx(),
-                center = androidx.compose.ui.geometry.Offset(w * 0.5f, h * 0.5f)
-            )
-        }
-    }
 }

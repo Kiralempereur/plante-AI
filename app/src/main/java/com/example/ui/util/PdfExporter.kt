@@ -2,6 +2,7 @@ package com.example.ui.util
 
 import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -181,10 +182,19 @@ object PdfExporter {
         
         pdfDocument.finishPage(page)
         
-        // Write the PDF file to external storage or MediaStore
-        val filename = "${plant.plantName.replace(" ", "_")}_rapport.pdf"
+        // Write the PDF file to external storage or MediaStore.
+        // Sanitize the plant name before using it as a filename: keep only
+        // safe characters so a crafted name (e.g. containing "../") cannot
+        // escape the Downloads directory on pre-Q devices.
+        val safeName = plant.plantName
+            .replace(" ", "_")
+            .replace(Regex("[^A-Za-z0-9_-]"), "")
+            .take(60)
+            .ifBlank { "plante" }
+        val filename = "${safeName}_rapport.pdf"
         var outStream: OutputStream? = null
-        
+        var savedUri: Uri? = null
+
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val resolver = context.contentResolver
@@ -193,10 +203,10 @@ object PdfExporter {
                     put(MediaStore.MediaColumns.MIME_TYPE, "application/pdf")
                     put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
                 }
-                
-                val uri: Uri? = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, contentValues)
-                if (uri != null) {
-                    outStream = resolver.openOutputStream(uri)
+
+                savedUri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, contentValues)
+                if (savedUri != null) {
+                    outStream = resolver.openOutputStream(savedUri)
                 }
             } else {
                 val downloadDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
@@ -204,10 +214,26 @@ object PdfExporter {
                 val file = File(downloadDir, filename)
                 outStream = FileOutputStream(file)
             }
-            
+
             if (outStream != null) {
                 pdfDocument.writeTo(outStream)
-                Toast.makeText(context, "Rapport PDF exporté avec succès dans vos Téléchargements !", Toast.LENGTH_LONG).show()
+                Toast.makeText(context, "Rapport PDF enregistré dans vos Téléchargements.", Toast.LENGTH_LONG).show()
+                // Offer to open or share the freshly saved report (Android 10+),
+                // where we hold a ready-to-use content Uri with no FileProvider setup.
+                savedUri?.let { uri ->
+                    try {
+                        val openIntent = Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(uri, "application/pdf")
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        context.startActivity(
+                            Intent.createChooser(openIntent, "Ouvrir le rapport")
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    } catch (e: Exception) {
+                        // A missing PDF viewer is not fatal — the file is already saved.
+                    }
+                }
             } else {
                 Toast.makeText(context, "Échec de l'exportation PDF : impossible d'ouvrir le document.", Toast.LENGTH_LONG).show()
             }

@@ -89,6 +89,33 @@ data class TreflePlant(
     val image_url: String? = null
 )
 
+// --- iNaturalist API Models (species-specific reference photos, #4) ---
+@JsonClass(generateAdapter = true)
+data class INatTaxaResponse(
+    val results: List<INatTaxon>? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class INatTaxon(
+    val id: Int? = null,
+    val name: String? = null,
+    val matched_term: String? = null,
+    val default_photo: INatPhoto? = null,
+    val taxon_photos: List<INatTaxonPhoto>? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class INatTaxonPhoto(
+    val photo: INatPhoto? = null
+)
+
+@JsonClass(generateAdapter = true)
+data class INatPhoto(
+    val url: String? = null,           // square thumbnail; derive larger sizes from it
+    val medium_url: String? = null,
+    val license_code: String? = null
+)
+
 // --- Unified API Match Result ---
 data class ApiIdentifiedPlant(
     val plantName: String,
@@ -382,6 +409,87 @@ object PlantApisService {
             careRepotting = careRepotting,
             careFertilizing = careFertilizing
         )
+    }
+
+    /**
+     * Fetches real, species-specific reference photos from iNaturalist (#4).
+     * Resolves the taxon by scientific (then common) name, then returns up to
+     * [limit] varied medium-resolution photos of that exact species. Returns an
+     * empty list on any failure so the caller can fall back gracefully.
+     */
+    fun fetchReferenceImages(scientificName: String, commonName: String, limit: Int = 5): List<String> {
+        val queries = listOf(scientificName, commonName).filter { it.isNotBlank() }.distinct()
+        for (q in queries) {
+            try {
+                val taxonId = searchINatTaxonId(q) ?: continue
+                val photos = fetchINatTaxonPhotos(taxonId, limit)
+                if (photos.isNotEmpty()) {
+                    Log.d(TAG, "iNaturalist returned ${photos.size} reference photos for '$q' (taxon $taxonId)")
+                    return photos
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "iNaturalist reference lookup failed for '$q'", e)
+            }
+        }
+        return emptyList()
+    }
+
+    private fun searchINatTaxonId(query: String): Int? {
+        val url = HttpUrl.Builder()
+            .scheme("https")
+            .host("api.inaturalist.org")
+            .addPathSegment("v1")
+            .addPathSegment("taxa")
+            .addQueryParameter("q", query)
+            .addQueryParameter("rank", "species,genus")
+            .addQueryParameter("per_page", "1")
+            .build()
+        val request = Request.Builder().url(url).get()
+            .header("User-Agent", "PlantiaAI/1.0 (botanical care app)")
+            .build()
+        httpClient.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) return null
+            val body = response.body?.string() ?: return null
+            val parsed = moshi.adapter(INatTaxaResponse::class.java).fromJson(body)
+            return parsed?.results?.firstOrNull()?.id
+        }
+    }
+
+    private fun fetchINatTaxonPhotos(taxonId: Int, limit: Int): List<String> {
+        val url = HttpUrl.Builder()
+            .scheme("https")
+            .host("api.inaturalist.org")
+            .addPathSegment("v1")
+            .addPathSegment("taxa")
+            .addPathSegment(taxonId.toString())
+            .build()
+        val request = Request.Builder().url(url).get()
+            .header("User-Agent", "PlantiaAI/1.0 (botanical care app)")
+            .build()
+        httpClient.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) return emptyList()
+            val body = response.body?.string() ?: return emptyList()
+            val parsed = moshi.adapter(INatTaxaResponse::class.java).fromJson(body)
+            val taxon = parsed?.results?.firstOrNull() ?: return emptyList()
+            val urls = taxon.taxon_photos
+                ?.mapNotNull { it.photo }
+                ?.mapNotNull { toMediumUrl(it) }
+                ?.distinct()
+                ?.take(limit)
+                ?: emptyList()
+            return urls
+        }
+    }
+
+    /** iNaturalist exposes a square thumbnail URL; the larger sizes share the path
+     *  with the size token swapped (square -> medium). */
+    private fun toMediumUrl(photo: INatPhoto): String? {
+        photo.medium_url?.takeIf { it.isNotBlank() }?.let { return it }
+        val square = photo.url?.takeIf { it.isNotBlank() } ?: return null
+        return square.replace("/square.", "/medium.")
+            .replace("square.jpg", "medium.jpg")
+            .replace("square.jpeg", "medium.jpeg")
+            .replace("square.png", "medium.png")
     }
 
     private fun translateSunlight(raw: String): String {

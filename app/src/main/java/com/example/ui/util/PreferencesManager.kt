@@ -21,4 +21,12 @@ class PreferencesManager(context: Context) {
     var isDarkTheme: Boolean
         get() = prefs.getBoolean("is_dark_theme", false)
         set(value) = prefs.edit().putBoolean("is_dark_theme", value).apply()
+
+    var userName: String
+        get() = prefs.getString("user_name", "Cultivateur Plantia") ?: "Cultivateur Plantia"
+        set(value) = prefs.edit().putString("user_name", value).apply()
+
+    var profilePhotoPath: String?
+        get() = prefs.getString("profile_photo_path", null)
+        set(value) = prefs.edit().putString("profile_photo_path", value).apply()
 }
