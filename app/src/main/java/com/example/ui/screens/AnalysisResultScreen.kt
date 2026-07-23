@@ -334,6 +334,17 @@ fun AnalysisResultScreen(
                     }
                 }
 
+                // --- Cross-verification badge (chantier 2). Only shown when a
+                //     verdict has been computed (verificationVerdict != "none").
+                if (plant.verificationVerdict != "none") {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    CrossVerificationBadge(
+                        verdict = plant.verificationVerdict,
+                        crossScore = plant.crossVerifiedScore,
+                        reconciliationTriggered = plant.reconciliationTriggered
+                    )
+                }
+
                 Spacer(modifier = Modifier.height(10.dp))
 
                 // Report a wrong identification
@@ -1242,3 +1253,95 @@ fun CareDetailDialog(
         containerColor = MaterialTheme.colorScheme.surface
     )
 }
+
+/**
+ * Compact card that surfaces the cross-verification verdict. Semantics:
+ *   verified       : Gemini + Pl@ntNet agreed on the species.
+ *   reconciled     : They disagreed, a 2nd Gemini pass looked again and picked one.
+ *   single_source  : Only one source (offline / API down). Confidence capped.
+ *   uncertain      : Both sources weak — user is invited to retake a closer photo.
+ */
+@Composable
+private fun CrossVerificationBadge(
+    verdict: String,
+    crossScore: Double,
+    reconciliationTriggered: Boolean
+) {
+    val (title, message, icon, tint) = when (verdict) {
+        "verified" -> Quadruple(
+            "Identification vérifiée",
+            "Gemini et Pl@ntNet concordent sur cette espèce.",
+            Icons.Rounded.VerifiedUser,
+            HealthExcellent
+        )
+        "reconciled" -> Quadruple(
+            "Double vérification IA",
+            "Deux hypothèses en désaccord ont été départagées par une seconde passe.",
+            Icons.Rounded.CompareArrows,
+            HealthGood
+        )
+        "single_source" -> Quadruple(
+            "Source unique",
+            "Une seule source d'identification disponible — confiance modérée.",
+            Icons.Rounded.Info,
+            HealthWarning
+        )
+        "uncertain" -> Quadruple(
+            "Diagnostic incertain",
+            "Reprenez la photo plus près, avec un meilleur éclairage, ou ajoutez un autre angle.",
+            Icons.Rounded.WarningAmber,
+            HealthCritical
+        )
+        else -> return
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(tint.copy(alpha = 0.10f))
+            .border(1.dp, tint.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = title,
+                color = tint,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.weight(1f))
+            Text(
+                text = "${crossScore.toInt()}%",
+                color = tint,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = message,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
+            fontSize = 11.sp,
+            lineHeight = 15.sp
+        )
+        if (reconciliationTriggered && verdict != "reconciled") {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Une seconde passe IA a été effectuée pour confirmer.",
+                color = tint.copy(alpha = 0.9f),
+                fontSize = 10.sp,
+                fontStyle = FontStyle.Italic
+            )
+        }
+    }
+}
+
+private data class Quadruple<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)

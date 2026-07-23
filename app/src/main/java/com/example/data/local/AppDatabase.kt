@@ -9,7 +9,7 @@ import com.example.data.model.Converters
 import com.example.data.model.PlantAnalysis
 import com.example.data.model.PlantCorrection
 
-@Database(entities = [PlantAnalysis::class, PlantCorrection::class], version = 4, exportSchema = false)
+@Database(entities = [PlantAnalysis::class, PlantCorrection::class], version = 5, exportSchema = false)
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
     abstract val plantAnalysisDao: PlantAnalysisDao

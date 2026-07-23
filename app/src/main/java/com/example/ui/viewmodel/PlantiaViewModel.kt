@@ -5,7 +5,13 @@ import android.graphics.Bitmap
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.auth.AuthResult
+import com.example.data.auth.AuthState
+import com.example.data.auth.FirebaseAuthManager
+import com.example.data.auth.FirestoreUserRepository
+import com.example.data.auth.isSignedIn
 import com.example.data.model.PlantAnalysis
+import com.example.data.model.UserProfile
 import com.example.data.remote.AnalysisErrors
 import com.example.data.repository.PlantiaRepository
 import com.example.ui.navigation.Screen
@@ -19,9 +25,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 class PlantiaViewModel(application: Application) : AndroidViewModel(application) {
-    
+
     private val repository = PlantiaRepository(application)
     private val prefs = PreferencesManager(application)
+    private val authManager = FirebaseAuthManager(application)
+    private val userRepo = FirestoreUserRepository(application)
 
     // Local lists fed directly from database reactive flows
     val historyList: StateFlow<List<PlantAnalysis>> = repository.getAllAnalyses()
@@ -59,6 +67,144 @@ class PlantiaViewModel(application: Application) : AndroidViewModel(application)
 
     private val _profilePhotoPath = MutableStateFlow(prefs.profilePhotoPath)
     val profilePhotoPath: StateFlow<String?> = _profilePhotoPath.asStateFlow()
+
+    // -----------------------------------------------------------------
+    // Authentication state (chantier 3, phase 1).
+    // Optional login — the app always works in guest mode. authState reflects
+    // the current Firebase user, or Guest when nobody is signed in / when
+    // Firebase is not configured on this build.
+    // -----------------------------------------------------------------
+    val authState: StateFlow<AuthState> = authManager.authStateFlow()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = if (authManager.isConfigured) AuthState.Loading else AuthState.Guest
+        )
+
+    val isFirebaseConfigured: Boolean get() = authManager.isConfigured
+
+    /** One-shot auth-related error to show in the UI. Cleared by the caller. */
+    private val _authError = MutableStateFlow<String?>(null)
+    val authError: StateFlow<String?> = _authError.asStateFlow()
+
+    /** When true, an auth request is in flight (button spinner). */
+    private val _isAuthLoading = MutableStateFlow(false)
+    val isAuthLoading: StateFlow<Boolean> = _isAuthLoading.asStateFlow()
+
+    fun signIn(email: String, password: String, onSuccess: () -> Unit) {
+        viewModelScope.launch {
+            _authError.value = null
+            _isAuthLoading.value = true
+            val result = authManager.signIn(email, password)
+            if (result is AuthResult.Success) {
+                val user = authManager.currentUser()
+                if (user != null) {
+                    // Suspended-account gate. If the user was banned by the admin, we
+                    // sign them straight back out and surface a French error message.
+                    val suspended = userRepo.isSuspended(user.uid)
+                    if (suspended) {
+                        authManager.signOut()
+                        _isAuthLoading.value = false
+                        _authError.value = "Ce compte a été suspendu. Contactez l'administrateur."
+                        return@launch
+                    }
+                    // Self-heal: create the Firestore profile if a legacy account has none.
+                    userRepo.ensureUserProfile(
+                        uid = user.uid,
+                        email = user.email ?: email,
+                        displayName = user.displayName ?: email.substringBefore('@')
+                    )
+                }
+            }
+            _isAuthLoading.value = false
+            when (result) {
+                AuthResult.Success -> onSuccess()
+                is AuthResult.Failure -> _authError.value = result.message
+            }
+        }
+    }
+
+    fun signUp(email: String, password: String, displayName: String, onSuccess: () -> Unit) {
+        viewModelScope.launch {
+            _authError.value = null
+            _isAuthLoading.value = true
+            val result = authManager.signUp(email, password, displayName)
+            if (result is AuthResult.Success) {
+                if (displayName.isNotBlank()) setUserName(displayName)
+                val user = authManager.currentUser()
+                if (user != null) {
+                    userRepo.ensureUserProfile(
+                        uid = user.uid,
+                        email = user.email ?: email,
+                        displayName = displayName.ifBlank { email.substringBefore('@') }
+                    )
+                }
+            }
+            _isAuthLoading.value = false
+            when (result) {
+                AuthResult.Success -> onSuccess()
+                is AuthResult.Failure -> _authError.value = result.message
+            }
+        }
+    }
+
+    fun sendPasswordReset(email: String, onSuccess: () -> Unit) {
+        viewModelScope.launch {
+            _authError.value = null
+            _isAuthLoading.value = true
+            val result = authManager.sendPasswordReset(email)
+            _isAuthLoading.value = false
+            when (result) {
+                AuthResult.Success -> onSuccess()
+                is AuthResult.Failure -> _authError.value = result.message
+            }
+        }
+    }
+
+    fun signOut() {
+        authManager.signOut()
+    }
+
+    fun clearAuthError() {
+        _authError.value = null
+    }
+
+    // -----------------------------------------------------------------
+    // Admin panel state (chantier 3, phase 2).
+    // Callers MUST have already checked that authState is Authenticated with
+    // isAdmin == true. Firestore rules do the same check server-side.
+    // -----------------------------------------------------------------
+    private val _adminUsers = MutableStateFlow<List<UserProfile>>(emptyList())
+    val adminUsers: StateFlow<List<UserProfile>> = _adminUsers.asStateFlow()
+
+    private val _isAdminLoading = MutableStateFlow(false)
+    val isAdminLoading: StateFlow<Boolean> = _isAdminLoading.asStateFlow()
+
+    fun loadUsers() {
+        val state = authState.value
+        if (state !is AuthState.Authenticated || !state.isAdmin) {
+            Log.w("PlantiaViewModel", "loadUsers ignored: caller is not admin")
+            return
+        }
+        viewModelScope.launch {
+            _isAdminLoading.value = true
+            _adminUsers.value = userRepo.listAllUsers()
+            _isAdminLoading.value = false
+        }
+    }
+
+    fun toggleUserSuspension(uid: String, suspended: Boolean) {
+        val state = authState.value
+        if (state !is AuthState.Authenticated || !state.isAdmin) return
+        viewModelScope.launch {
+            val ok = userRepo.setSuspended(uid, suspended)
+            if (ok) {
+                _adminUsers.value = _adminUsers.value.map {
+                    if (it.uid == uid) it.copy(suspended = suspended) else it
+                }
+            }
+        }
+    }
 
     // ---------------------------------------------------------------------
     // Scanner working state (hoisted here so it survives tab switches and
@@ -211,6 +357,7 @@ class PlantiaViewModel(application: Application) : AndroidViewModel(application)
             result.onSuccess { analysis ->
                 _lastAnalysis.value = analysis
                 _selectedAnalysis.value = analysis
+                incrementScanCountIfSignedIn()
                 onCompleted(analysis.id)
             }.onFailure { exception ->
                 Log.e("PlantiaViewModel", "API connection failed", exception)
@@ -240,11 +387,25 @@ class PlantiaViewModel(application: Application) : AndroidViewModel(application)
             result.onSuccess { analysis ->
                 _lastAnalysis.value = analysis
                 _selectedAnalysis.value = analysis
+                incrementScanCountIfSignedIn()
                 onCompleted(analysis.id)
             }.onFailure { exception ->
                 Log.e("PlantiaViewModel", "Manual plant registration failed", exception)
                 _error.value = AnalysisErrors.humanize(exception)
             }
+        }
+    }
+
+    /**
+     * Best-effort increment of the current user's Firestore scanCount. Guests
+     * and users on unconfigured Firebase builds get a silent no-op. Never blocks
+     * the analysis result — it runs in its own coroutine on the viewModelScope.
+     */
+    private fun incrementScanCountIfSignedIn() {
+        val state = authState.value
+        if (state !is AuthState.Authenticated) return
+        viewModelScope.launch {
+            userRepo.incrementScanCount(state.uid)
         }
     }
 

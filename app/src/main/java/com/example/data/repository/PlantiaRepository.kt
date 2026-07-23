@@ -12,6 +12,7 @@ import com.example.data.model.PlantAnalysis
 import com.example.data.model.PlantCandidate
 import com.example.data.model.PlantCorrection
 import com.example.data.model.Recommendation
+import com.example.data.model.VerificationSource
 import com.example.data.model.VitalityCriterion
 import com.example.data.remote.*
 import kotlin.math.roundToInt
@@ -184,6 +185,177 @@ class PlantiaRepository(
         }
     }
 
+    // =====================================================================
+    // Cross-verification pipeline (chantier 2)
+    // Two independent identifications (Gemini multimodal + Pl@ntNet ranked
+    // candidates) are compared. When they disagree a targeted second Gemini
+    // pass reconciles between the two hypotheses. The result carries an
+    // explicit verdict + a combined confidence so the UI can show
+    // "double-verified" vs "diagnostic incertain" and warn the user.
+    // =====================================================================
+
+    /** Outcome of comparing the initial identifications from Gemini and Pl@ntNet. */
+    private data class VerificationOutcome(
+        val verdict: String,                       // "verified" | "single_source" | "uncertain" | "needs_reconciliation"
+        val crossScore: Double,                    // 0-100 combined confidence
+        val sources: List<VerificationSource>,
+        val shouldReconcile: Boolean
+    )
+
+    /** Extracts the genus + species from a scientific name, lowercased and trimmed. */
+    private fun splitBinomial(sci: String): Pair<String, String> {
+        val parts = sci.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+        val genus = parts.getOrNull(0)?.lowercase() ?: ""
+        val species = parts.getOrNull(1)?.lowercase() ?: ""
+        return genus to species
+    }
+
+    /**
+     * Compares Gemini's retained identification against Pl@ntNet's ranked candidates.
+     * Genus-level match is treated as agreement (species-level is a bonus). Any of the
+     * top 3 Pl@ntNet candidates counts as agreement — Pl@ntNet often ranks the correct
+     * genus 2nd or 3rd on ambiguous morphology.
+     *
+     * Verdict rules (empirically tuned):
+     *   - verified               : exact-species OR genus agrees AND both >= threshold
+     *   - single_source          : only one source usable
+     *   - needs_reconciliation   : both usable but disagree at genus level — a second pass is worth the cost
+     *   - uncertain              : both weak (Gemini < 40 or PlantNet < 20) — reconciling won't help
+     */
+    private fun compareIdentifications(
+        geminiSci: String,
+        geminiConf: Double,
+        geminiCertainty: String,
+        plantNetCandidates: List<Pair<String, Double>>
+    ): VerificationOutcome {
+        val (geminiGenus, geminiSpecies) = splitBinomial(geminiSci)
+        val plantNetTop = plantNetCandidates.firstOrNull()
+
+        if (plantNetTop == null || plantNetTop.second < 5.0) {
+            // Pl@ntNet did not return a usable candidate: single source.
+            val score = (geminiConf.coerceIn(0.0, 100.0) * 0.80).coerceAtMost(90.0)
+            val verdict = when {
+                geminiConf >= 75 && geminiCertainty == "high" -> "single_source"
+                geminiConf >= 60 -> "single_source"
+                else -> "uncertain"
+            }
+            return VerificationOutcome(
+                verdict = verdict,
+                crossScore = score,
+                sources = listOf(VerificationSource("gemini", geminiSci, geminiConf, true)),
+                shouldReconcile = false
+            )
+        }
+
+        val (pnTopGenus, pnTopSpecies) = splitBinomial(plantNetTop.first)
+        val exactMatch = geminiGenus == pnTopGenus && geminiSpecies == pnTopSpecies &&
+            geminiSpecies.isNotBlank() && geminiGenus.isNotBlank()
+        val topGenusMatch = geminiGenus == pnTopGenus && geminiGenus.isNotBlank()
+        val anyCandidateMatchesGenus = plantNetCandidates.any {
+            val (g, _) = splitBinomial(it.first)
+            g == geminiGenus && g.isNotBlank()
+        }
+        val avgConf = (geminiConf + plantNetTop.second) / 2.0
+
+        return when {
+            exactMatch && geminiConf >= 60 -> VerificationOutcome(
+                verdict = "verified",
+                crossScore = (avgConf + 10.0).coerceAtMost(100.0),
+                sources = listOf(
+                    VerificationSource("gemini", geminiSci, geminiConf, true),
+                    VerificationSource("plantnet", plantNetTop.first, plantNetTop.second, true)
+                ),
+                shouldReconcile = false
+            )
+            topGenusMatch && geminiConf >= 60 -> VerificationOutcome(
+                verdict = "verified",
+                crossScore = avgConf,
+                sources = listOf(
+                    VerificationSource("gemini", geminiSci, geminiConf, true),
+                    VerificationSource("plantnet", plantNetTop.first, plantNetTop.second, true)
+                ),
+                shouldReconcile = false
+            )
+            anyCandidateMatchesGenus && geminiConf >= 50 -> VerificationOutcome(
+                verdict = "verified",
+                crossScore = avgConf * 0.9,
+                sources = listOf(
+                    VerificationSource("gemini", geminiSci, geminiConf, true),
+                    VerificationSource("plantnet", plantNetTop.first, plantNetTop.second, true)
+                ),
+                shouldReconcile = false
+            )
+            geminiConf >= 40 && plantNetTop.second >= 20 -> VerificationOutcome(
+                verdict = "needs_reconciliation",
+                crossScore = avgConf,
+                sources = listOf(
+                    VerificationSource("gemini", geminiSci, geminiConf, false),
+                    VerificationSource("plantnet", plantNetTop.first, plantNetTop.second, false)
+                ),
+                shouldReconcile = true
+            )
+            else -> VerificationOutcome(
+                verdict = "uncertain",
+                crossScore = avgConf * 0.6,
+                sources = listOf(
+                    VerificationSource("gemini", geminiSci, geminiConf, false),
+                    VerificationSource("plantnet", plantNetTop.first, plantNetTop.second, false)
+                ),
+                shouldReconcile = false
+            )
+        }
+    }
+
+    /**
+     * Second-pass Gemini call. Explicitly told about the disagreement, given the
+     * original photo(s) and asked to make a final call between the hypotheses.
+     * Runs at temperature 0 for determinism. Returns null if the call fails.
+     */
+    private suspend fun runReconciliationPass(
+        bitmaps: List<Bitmap>,
+        geminiName: String,
+        geminiScientific: String,
+        geminiConfidence: Double,
+        plantNetCandidates: List<Pair<String, Double>>,
+        geminiKey: String,
+        customMimeType: String
+    ): GeminiReconciliationResponse? {
+        return try {
+            val prompt = GeminiPrompts.buildReconciliationPrompt(
+                geminiName, geminiScientific, geminiConfidence, plantNetCandidates
+            )
+            val parts = mutableListOf(GeminiPart(text = prompt))
+            for (bmp in bitmaps) {
+                val out = ByteArrayOutputStream()
+                bmp.compress(Bitmap.CompressFormat.JPEG, 80, out)
+                val b64 = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+                parts.add(GeminiPart(inlineData = GeminiInlineData(mimeType = customMimeType, data = b64)))
+            }
+            val request = GeminiRequest(
+                contents = listOf(GeminiContent(parts = parts)),
+                generationConfig = GeminiGenerationConfig(
+                    responseMimeType = "application/json",
+                    temperature = 0.0f
+                )
+            )
+            val text = GeminiRetrofitClient.service.generateContent(geminiKey, request)
+                .candidates?.firstOrNull()?.content?.parts?.firstOrNull()?.text
+            if (text.isNullOrBlank()) return null
+            val cleanJson = extractJson(text)
+            Log.d("PlantiaRepository", "Reconciliation JSON: $cleanJson")
+            moshi.adapter(GeminiReconciliationResponse::class.java).fromJson(cleanJson)
+        } catch (e: Exception) {
+            Log.e("PlantiaRepository", "Reconciliation pass failed", e)
+            null
+        }
+    }
+
+    /** Serializes a list of VerificationSource for storage on the PlantAnalysis. */
+    private fun sourcesJson(sources: List<VerificationSource>): String {
+        val type = Types.newParameterizedType(List::class.java, VerificationSource::class.java)
+        return moshi.adapter<List<VerificationSource>>(type).toJson(sources)
+    }
+
     /** Assembles the final [PlantAnalysis] from a comprehensive AI response,
      *  enriching metadata (Perenual/Trefle), computing the explainable vitality
      *  score and fetching species-specific reference photos. */
@@ -192,11 +364,18 @@ class PlantiaRepository(
         plantNetResponse: PlantNetIdentifyResponse?,
         plantNetCandidates: List<Pair<String, Double>>,
         organ: String,
-        bitmap: Bitmap
+        bitmap: Bitmap,
+        verificationOutcome: VerificationOutcome? = null,
+        reconciliation: GeminiReconciliationResponse? = null
     ): PlantAnalysis {
-        var finalSci = r.scientific_name.takeIf { it.isNotBlank() && !it.equals("Inconnu", true) }
+        // If a reconciliation pass overrode the identification, honour its choice.
+        var finalSci = reconciliation?.scientific_name
+            ?.takeIf { it.isNotBlank() && !it.equals("Inconnu", true) }
+            ?: r.scientific_name.takeIf { it.isNotBlank() && !it.equals("Inconnu", true) }
             ?: plantNetCandidates.firstOrNull()?.first ?: "Inconnu"
-        var finalName = r.plant_name.takeIf { it.isNotBlank() && !it.equals("Inconnu", true) }
+        var finalName = reconciliation?.plant_name
+            ?.takeIf { it.isNotBlank() && !it.equals("Inconnu", true) }
+            ?: r.plant_name.takeIf { it.isNotBlank() && !it.equals("Inconnu", true) }
             ?: commonNameForCandidate(plantNetResponse, finalSci)
 
         // Remembered user correction (learning): reuse a past correction of this species.
@@ -267,8 +446,41 @@ class PlantiaRepository(
             identificationCertainty = r.identification_certainty.ifBlank { "medium" },
             vitalityBreakdownJson = vitalityJson,
             vitalitySummary = r.vitality?.summary ?: "",
-            analyzedOrgan = organ
+            analyzedOrgan = organ,
+            crossVerifiedScore = verificationOutcome?.crossScore ?: r.confidence.coerceIn(0.0, 100.0),
+            verificationVerdict = when {
+                reconciliation != null -> "reconciled"
+                verificationOutcome != null -> verificationOutcome.verdict
+                else -> "none"
+            },
+            verificationSourcesJson = sourcesJson(
+                buildFinalSources(verificationOutcome, reconciliation, finalSci)
+            ),
+            reconciliationTriggered = reconciliation != null
         )
+    }
+
+    /** Builds the final list of contributing sources for the UI badge. */
+    private fun buildFinalSources(
+        outcome: VerificationOutcome?,
+        reconciliation: GeminiReconciliationResponse?,
+        finalSci: String
+    ): List<VerificationSource> {
+        if (outcome == null) return emptyList()
+        val (finalGenus, _) = splitBinomial(finalSci)
+        val updated = outcome.sources.map { src ->
+            val (srcGenus, _) = splitBinomial(src.scientificName)
+            src.copy(agreed = srcGenus == finalGenus && srcGenus.isNotBlank())
+        }
+        if (reconciliation != null) {
+            return updated + VerificationSource(
+                source = "reconciliation",
+                scientificName = reconciliation.scientific_name,
+                confidence = reconciliation.confidence,
+                agreed = true
+            )
+        }
+        return updated
     }
 
     /** Runs Perenual → Trefle enrichment for a scientific name and returns a full spec. */
@@ -598,8 +810,36 @@ class PlantiaRepository(
                             )
                         )
                     }
+
+                    // 2b. Cross-verification (chantier 2): compare Gemini's retained
+                    //     identification against Pl@ntNet. If they disagree at the genus
+                    //     level and both are usable, trigger a targeted second Gemini
+                    //     pass that must pick one hypothesis with the photos in mind.
+                    val verificationOutcome = compareIdentifications(
+                        geminiSci = comprehensive.scientific_name,
+                        geminiConf = comprehensive.confidence,
+                        geminiCertainty = comprehensive.identification_certainty,
+                        plantNetCandidates = plantNetCandidates
+                    )
+                    Log.d("PlantiaRepository", "Verification verdict=${verificationOutcome.verdict} score=${"%.1f".format(verificationOutcome.crossScore)}")
+
+                    val reconciliation = if (verificationOutcome.shouldReconcile) {
+                        Log.d("PlantiaRepository", "Sources disagree — running reconciliation pass.")
+                        runReconciliationPass(
+                            bitmaps = bitmaps,
+                            geminiName = comprehensive.plant_name,
+                            geminiScientific = comprehensive.scientific_name,
+                            geminiConfidence = comprehensive.confidence,
+                            plantNetCandidates = plantNetCandidates,
+                            geminiKey = geminiKey,
+                            customMimeType = customMimeType
+                        )
+                    } else null
+
                     val model = buildAnalysisFromComprehensive(
-                        comprehensive, plantNetResponse, plantNetCandidates, organ, bitmap
+                        comprehensive, plantNetResponse, plantNetCandidates, organ, bitmap,
+                        verificationOutcome = verificationOutcome,
+                        reconciliation = reconciliation
                     )
                     dao.insertAnalysis(model)
                     return@withContext Result.success(model)
@@ -624,6 +864,20 @@ class PlantiaRepository(
                     geminiCandidates = emptyList(),
                     plantNetCandidates = plantNetCandidates
                 )
+                // Pl@ntNet-only path: single source. Cross verification degrades to
+                // a Pl@ntNet-only verdict — high if PlantNet is confident, uncertain otherwise.
+                val fallbackSources = listOf(
+                    VerificationSource(
+                        source = "plantnet",
+                        scientificName = apiMatch.scientificName,
+                        confidence = topCandidate.second,
+                        agreed = true
+                    )
+                )
+                val fallbackVerdict = when {
+                    topCandidate.second >= 55 -> "single_source"
+                    else -> "uncertain"
+                }
                 val model = PlantAnalysis(
                     id = id,
                     plantName = apiMatch.plantName,
@@ -652,7 +906,11 @@ class PlantiaRepository(
                     ecosystemImagesJson = resolveReferenceImages(apiMatch.scientificName, apiMatch.plantName),
                     candidatesJson = candidatesJson,
                     identificationCertainty = if (topCandidate.second >= 55) "medium" else "low",
-                    analyzedOrgan = organ
+                    analyzedOrgan = organ,
+                    crossVerifiedScore = (topCandidate.second * 0.85).coerceAtMost(90.0),
+                    verificationVerdict = fallbackVerdict,
+                    verificationSourcesJson = sourcesJson(fallbackSources),
+                    reconciliationTriggered = false
                 )
                 dao.insertAnalysis(model)
                 return@withContext Result.success(model)

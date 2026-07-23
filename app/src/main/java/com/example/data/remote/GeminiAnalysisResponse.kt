@@ -98,3 +98,20 @@ data class GeminiVitalityCriterion(
     val score: Int = 100,   // 0-100 health contribution (100 = perfect for this aspect)
     val note: String = ""
 )
+
+// ---------------------------------------------------------------------------
+// Second-pass reconciliation response. Sent to Gemini when the initial
+// comprehensive call and Pl@ntNet disagree, or when the combined confidence
+// is too low. Gemini is asked to make a final call between the candidates
+// while looking again at the photo(s).
+// ---------------------------------------------------------------------------
+@JsonClass(generateAdapter = true)
+data class GeminiReconciliationResponse(
+    val plant_name: String = "Inconnu",
+    val scientific_name: String = "Inconnu",
+    val family: String = "Inconnu",
+    val confidence: Double = 0.0,             // 0-100 (final call confidence)
+    val chosen_source: String = "gemini",     // "gemini" | "plantnet" | "other"
+    val agreement: String = "disagreement",   // "agreement" | "partial" | "disagreement"
+    val reasoning: String = ""                // Short French explanation
+)

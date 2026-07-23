@@ -12,4 +12,6 @@ sealed class Screen(val route: String) {
     object Chat : Screen("chat")
     object Premium : Screen("premium")
     object Profile : Screen("profile")
+    object Auth : Screen("auth")
+    object AdminPanel : Screen("admin_panel")
 }

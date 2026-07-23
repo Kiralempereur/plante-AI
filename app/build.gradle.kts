@@ -4,6 +4,8 @@ plugins {
   alias(libs.plugins.google.devtools.ksp)
   alias(libs.plugins.roborazzi)
   alias(libs.plugins.secrets)
+  // Google Services is applied conditionally below so builds succeed even without
+  // a google-services.json (guest-only mode). See the setup guide for the file.
 }
 
 android {
@@ -77,11 +79,20 @@ secrets {
   defaultPropertiesFileName = ".env.example"
 }
 
+// Apply Google Services only when google-services.json is present. This lets
+// contributors build the APK in guest-only mode without configuring Firebase.
+// The runtime falls back to guest mode if FirebaseApp.getApps() is empty.
+if (file("google-services.json").exists()) {
+  apply(plugin = "com.google.gms.google-services")
+}
+
 // Some unused dependencies are commented out below instead of being removed.
 // This makes it easy to add them back in the future if needed.
 dependencies {
   implementation(platform(libs.androidx.compose.bom))
   implementation(platform(libs.firebase.bom))
+  implementation(libs.firebase.auth)
+  implementation(libs.firebase.firestore)
   implementation(libs.accompanist.permissions)
   implementation(libs.androidx.activity.compose)
   implementation(libs.androidx.camera.camera2)

@@ -52,7 +52,22 @@ data class PlantAnalysis(
     // One-paragraph justification of the overall vitality score.
     val vitalitySummary: String = "",
     // Which organ pipeline produced this analysis (leaf, flower, fruit, bark, seed, stem, root).
-    val analyzedOrgan: String = "leaf"
+    val analyzedOrgan: String = "leaf",
+    // --- Cross-verification fields (v5) ---
+    // Combined confidence 0-100 blending Gemini + Pl@ntNet + reconciliation.
+    val crossVerifiedScore: Double = 0.0,
+    // Verdict of the double check:
+    //   "verified"       -> both sources agree, high confidence
+    //   "reconciled"     -> disagreement resolved by a second Gemini pass
+    //   "single_source"  -> only one source available or usable
+    //   "uncertain"      -> confidence too low, user should retake
+    //   "none"           -> not evaluated (e.g. preset samples)
+    val verificationVerdict: String = "none",
+    // Serialized List<VerificationSource> listing which sources contributed and their weight.
+    val verificationSourcesJson: String = "[]",
+    // Whether a second-pass reconciliation call was actually needed. Useful for
+    // analytics and to tell the user "we double-checked because sources disagreed".
+    val reconciliationTriggered: Boolean = false
 )
 
 /**
@@ -79,6 +94,18 @@ data class VitalityCriterion(
     val weight: Double,
     val applicable: Boolean,
     val note: String
+)
+
+/**
+ * One source that contributed to the cross-verification. Kept as a serialized list
+ * on the PlantAnalysis so the UI can show "verified by Gemini + Pl@ntNet" with
+ * per-source confidences.
+ */
+data class VerificationSource(
+    val source: String,          // "gemini", "plantnet", "reconciliation"
+    val scientificName: String,
+    val confidence: Double,      // 0-100
+    val agreed: Boolean          // whether this source agreed with the retained species
 )
 
 /**

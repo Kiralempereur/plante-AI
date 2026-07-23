@@ -24,13 +24,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.auth.AuthState
 import com.example.ui.theme.*
 import com.example.ui.viewmodel.PlantiaViewModel
 
 @Composable
 fun ProfileScreen(
     viewModel: PlantiaViewModel,
-    onNavigateToPremium: () -> Unit
+    onNavigateToPremium: () -> Unit,
+    onNavigateToAuth: () -> Unit = {},
+    onNavigateToAdmin: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val analyses by viewModel.historyList.collectAsState()
@@ -38,6 +41,7 @@ fun ProfileScreen(
     val isDarkTheme by viewModel.isDarkTheme.collectAsState()
     val userName by viewModel.userName.collectAsState()
     val profilePhotoPath by viewModel.profilePhotoPath.collectAsState()
+    val authState by viewModel.authState.collectAsState()
 
     var showNameDialog by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
@@ -96,6 +100,69 @@ fun ProfileScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp)
         ) {
+            AuthStatusCard(
+                state = authState,
+                onSignIn = onNavigateToAuth,
+                onSignOut = { viewModel.signOut() }
+            )
+
+            // Admin panel entry — visible ONLY when the signed-in user's email
+            // matches BuildConfig.ADMIN_EMAIL. Non-admins never see this button.
+            val currentAuth = authState
+            if (currentAuth is AuthState.Authenticated && currentAuth.isAdmin) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = BrandGold.copy(alpha = 0.12f)),
+                    shape = RoundedCornerShape(20.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onNavigateToAdmin() }
+                        .testTag("admin_panel_entry")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(BrandGold.copy(alpha = 0.25f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AdminPanelSettings,
+                                contentDescription = null,
+                                tint = BrandGold,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Panneau d'administration",
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Liste des utilisateurs, scans, suspensions",
+                                color = Color.Gray,
+                                fontSize = 11.sp
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = null,
+                            tint = BrandGold,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
             // Profile Card (Avatar + Achievement streak)
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -557,5 +624,151 @@ fun SettingsRowItem(
             tint = Color.Gray,
             modifier = Modifier.size(20.dp)
         )
+    }
+}
+
+/**
+ * Auth status header shown at the very top of the profile.
+ *   - Guest       -> full-width CTA to sign in / sign up (plus keep-guest button).
+ *   - Authenticated -> compact row with email, admin badge, and sign-out.
+ *   - Loading     -> subtle placeholder while Firebase resolves the initial state.
+ *   - Error       -> not displayed here; errors are surfaced in AuthScreen instead.
+ */
+@Composable
+private fun AuthStatusCard(
+    state: AuthState,
+    onSignIn: () -> Unit,
+    onSignOut: () -> Unit
+) {
+    when (state) {
+        is AuthState.Authenticated -> Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            shape = RoundedCornerShape(20.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 4.dp)
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(BrandGreenPrimary.copy(alpha = 0.15f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (state.isAdmin) Icons.Rounded.AdminPanelSettings else Icons.Rounded.VerifiedUser,
+                        contentDescription = null,
+                        tint = if (state.isAdmin) BrandGold else BrandGreenPrimary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (state.isAdmin) "Compte administrateur" else "Connecté",
+                        color = if (state.isAdmin) BrandGold else BrandGreenPrimary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = state.email.ifBlank { state.displayName },
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                    )
+                }
+                TextButton(onClick = onSignOut) {
+                    Text(
+                        text = "Se déconnecter",
+                        color = HealthCritical,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+
+        is AuthState.Guest -> Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            shape = RoundedCornerShape(20.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 4.dp)
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Rounded.PersonOutline,
+                        contentDescription = null,
+                        tint = BrandGreenPrimary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Vous êtes en mode invité",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Créez un compte pour synchroniser votre jardin et retrouver vos analyses sur un autre appareil.",
+                    color = Color.Gray,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                Button(
+                    onClick = onSignIn,
+                    colors = ButtonDefaults.buttonColors(containerColor = BrandGreenPrimary),
+                    shape = RoundedCornerShape(100.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(42.dp)
+                        .testTag("profile_sign_in_btn")
+                ) {
+                    Text(
+                        text = "Se connecter ou s'inscrire",
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+
+        AuthState.Loading -> Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(MaterialTheme.colorScheme.surface)
+                .padding(16.dp),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    color = BrandGreenPrimary,
+                    strokeWidth = 2.dp
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = "Vérification de la session…",
+                    color = Color.Gray,
+                    fontSize = 12.sp
+                )
+            }
+        }
+
+        is AuthState.Error -> {
+            // Errors during login are surfaced inside AuthScreen; nothing to render here.
+        }
     }
 }

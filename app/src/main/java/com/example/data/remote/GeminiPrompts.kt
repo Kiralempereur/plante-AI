@@ -185,6 +185,66 @@ JSON SCHEMA:
 """.trimIndent()
     }
 
+    /**
+     * Second-pass reconciliation prompt. Called only when the initial comprehensive
+     * analysis and the Pl@ntNet ranked candidates DISAGREE on the species (different
+     * genus) or when the combined confidence is too low. Gemini looks again at the
+     * photos, is given both hypotheses explicitly, and must pick one definitively.
+     */
+    fun buildReconciliationPrompt(
+        geminiName: String,
+        geminiScientific: String,
+        geminiConfidence: Double,
+        plantNetCandidates: List<Pair<String, Double>> // scientificName to confidence(0-100)
+    ): String {
+        val plantNetBlock = if (plantNetCandidates.isNotEmpty()) {
+            plantNetCandidates.joinToString("\n") { "- ${it.first} (${"%.0f".format(it.second)}%)" }
+        } else {
+            "(none — Pl@ntNet did not return usable candidates.)"
+        }
+
+        return """
+You are PlantiaAI, a board-level botanist. This is a CRITICAL SECOND-PASS reconciliation call. Two independent identifications DISAGREE on the same specimen and you must decide which one is correct by looking again at the image(s).
+
+HYPOTHESIS A (from your own initial multimodal analysis):
+- Common name  : $geminiName
+- Scientific   : $geminiScientific
+- Confidence   : ${"%.0f".format(geminiConfidence)}%
+
+HYPOTHESIS B (from Pl@ntNet's ranked candidates):
+$plantNetBlock
+
+INSTRUCTIONS:
+1. Re-examine the photo(s) carefully with the disagreement in mind. Focus on discriminative features (leaf shape and venation, flower symmetry, stem lignification, bark pattern, fruit morphology).
+2. Pick the SINGLE species you are most confident about — it can be one of the two hypotheses, OR a genuinely different species if the visual evidence supports it.
+3. Report your final confidence as a percentage on a 0-100 scale. Only give ≥ 80 if you are actually sure.
+4. Set "chosen_source" to which hypothesis you kept:
+   - "gemini" if you kept your own initial identification (A)
+   - "plantnet" if you switched to one of Pl@ntNet's candidates (B)
+   - "other" if the visual evidence pointed at a different species altogether
+5. Set "agreement":
+   - "agreement" if A and B are in fact the same species (same genus and species) even if worded differently
+   - "partial" if same genus but different species — you still had to pick one
+   - "disagreement" if different genus entirely
+
+STRICT JSON RULES (MANDATORY):
+- Output ONLY the JSON object, no markdown fences, no preamble.
+- Use single quotes ' or French guillemets « » to quote inside strings, NEVER unescaped double quotes.
+- No raw newlines inside string values.
+
+JSON SCHEMA:
+{
+  "plant_name": "string (French common name, capitalized)",
+  "scientific_name": "string (Genus species)",
+  "family": "string (Botanical family)",
+  "confidence": 0,
+  "chosen_source": "gemini|plantnet|other",
+  "agreement": "agreement|partial|disagreement",
+  "reasoning": "string (French, 1-2 sentences on the discriminative feature that decided the call)"
+}
+""".trimIndent()
+    }
+
     const val CHAT_SYSTEM_PROMPT = """
 You are Plantia, a friendly expert botanical assistant. You speak French exclusively.
 You specialize in: plant care, disease diagnosis, watering schedules, nutrition, repotting, propagation, and indoor/outdoor gardening.

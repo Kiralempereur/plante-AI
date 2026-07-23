@@ -33,10 +33,12 @@ fun MainAppLayout(
     val currentRoute = navBackStackEntry?.destination?.route
 
     // Hide bottom navigation on full-bleed utility screens
-    val showBottomBar = currentRoute != null && 
-            currentRoute != Screen.Splash.route && 
-            currentRoute != Screen.Onboarding.route && 
-            currentRoute != Screen.AnalysisLoading.route
+    val showBottomBar = currentRoute != null &&
+            currentRoute != Screen.Splash.route &&
+            currentRoute != Screen.Onboarding.route &&
+            currentRoute != Screen.AnalysisLoading.route &&
+            currentRoute != Screen.Auth.route &&
+            currentRoute != Screen.AdminPanel.route
 
     Scaffold(
         bottomBar = {
@@ -248,7 +250,28 @@ fun MainAppLayout(
             composable(Screen.Profile.route) {
                 ProfileScreen(
                     viewModel = viewModel,
-                    onNavigateToPremium = { navController.navigate(Screen.Premium.route) }
+                    onNavigateToPremium = { navController.navigate(Screen.Premium.route) },
+                    onNavigateToAuth = { navController.navigate(Screen.Auth.route) },
+                    onNavigateToAdmin = { navController.navigate(Screen.AdminPanel.route) }
+                )
+            }
+
+            composable(
+                route = Screen.Auth.route,
+                enterTransition = { fadeIn(animationSpec = tween(300)) },
+                exitTransition = { fadeOut(animationSpec = tween(300)) }
+            ) {
+                AuthScreen(
+                    viewModel = viewModel,
+                    onAuthenticated = { navController.popBackStack() },
+                    onContinueAsGuest = { navController.popBackStack() }
+                )
+            }
+
+            composable(Screen.AdminPanel.route) {
+                AdminPanelScreen(
+                    viewModel = viewModel,
+                    onNavigateBack = { navController.popBackStack() }
                 )
             }
         }

@@ -13,8 +13,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -36,6 +37,7 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -78,15 +80,10 @@ fun ScannerScreen(
     onNavigateToResult: (String) -> Unit
 ) {
     val context = LocalContext.current
-    val coroutineScope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
 
-    // Core permission handler
     val cameraPermissionState = rememberPermissionState(android.Manifest.permission.CAMERA)
 
-    // Scanner working state is hoisted in the ViewModel so it survives leaving
-    // and returning to the tab: imported photos are never lost and no analysis
-    // is ever auto-triggered on return.
     val selectedOrgan by viewModel.scannerOrgan.collectAsState()
     val capturedBitmaps by viewModel.scannerImages.collectAsState()
 
@@ -95,8 +92,6 @@ fun ScannerScreen(
     var manualQueryName by remember { mutableStateOf("") }
     var isOnline by remember { mutableStateOf(isNetworkAvailable(context)) }
 
-    // React to connectivity changes via a system callback instead of polling —
-    // instant, and it doesn't keep a coroutine spinning every 3 seconds.
     DisposableEffect(context) {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
         val callback = object : ConnectivityManager.NetworkCallback() {
@@ -115,18 +110,8 @@ fun ScannerScreen(
             try { cm?.unregisterNetworkCallback(callback) } catch (e: Exception) {}
         }
     }
-    
-    // Laser scanning horizontal line animation
-    val infiniteTransition = rememberInfiniteTransition(label = "laserScanner")
-    val sweepProgress by infiniteTransition.animateFloat(
-        initialValue = 0.05f,
-        targetValue = 0.95f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2400, easing = EaseInOutSine),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "laserProgress"
-    )
+
+    val imageCapture = remember { ImageCapture.Builder().build() }
 
     fun addBitmap(bitmap: Bitmap) {
         val added = viewModel.addScannerImage(bitmap)
@@ -137,7 +122,6 @@ fun ScannerScreen(
         }
     }
 
-    // Photo Picker launcher
     val galleryLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri ->
@@ -154,18 +138,12 @@ fun ScannerScreen(
                     @Suppress("DEPRECATION")
                     android.provider.MediaStore.Images.Media.getBitmap(context.contentResolver, uri)
                 }
-                
                 addBitmap(bitmap)
             } catch (e: Exception) {
                 Toast.makeText(context, "Erreur lors du chargement de l'image : ${e.localizedMessage}", Toast.LENGTH_LONG).show()
             }
         }
     }
-
-    // Full-resolution capture bound to the live CameraX preview (below), so the
-    // photo analyzed is exactly the framed viewfinder image — not a low-res
-    // system thumbnail.
-    val imageCapture = remember { ImageCapture.Builder().build() }
 
     fun capturePhoto() {
         imageCapture.takePicture(
@@ -180,7 +158,6 @@ fun ScannerScreen(
                         image.close()
                     }
                 }
-
                 override fun onError(exception: ImageCaptureException) {
                     Toast.makeText(context, "Échec de la capture : ${exception.localizedMessage}", Toast.LENGTH_SHORT).show()
                 }
@@ -188,648 +165,822 @@ fun ScannerScreen(
         )
     }
 
-    Box(
+    val onCapture: () -> Unit = {
+        if (cameraPermissionState.status.isGranted) {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            capturePhoto()
+        } else {
+            cameraPermissionState.launchPermissionRequest()
+        }
+    }
+
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(BrandDarkBg),
-        contentAlignment = Alignment.Center
+            .background(BrandDarkBg)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .navigationBarsPadding()
-                .statusBarsPadding()
-                .padding(20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            // Header
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "Scanner Horticole",
-                    color = Color.White,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Icon(
-                    imageVector = Icons.Rounded.Verified,
-                    contentDescription = "AI Scanner Engine certification",
-                    tint = BrandGreenPrimary,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
+        val widthClass = classifyWidth(maxWidth)
+        val isWide = widthClass != WindowWidthSize.Compact
 
+        // Viewfinder dimensions adapt to available space:
+        //   Compact  -> aspect 3/4 with a comfortable min height
+        //   Medium/Expanded -> larger min height, still bounded so it never eats the screen
+        val viewfinderMinHeight: Dp = when (widthClass) {
+            WindowWidthSize.Compact -> 320.dp
+            WindowWidthSize.Medium -> 380.dp
+            WindowWidthSize.Expanded -> 460.dp
+        }
+        val viewfinderMaxHeight: Dp = when (widthClass) {
+            WindowWidthSize.Compact -> 520.dp
+            WindowWidthSize.Medium -> 620.dp
+            WindowWidthSize.Expanded -> 720.dp
+        }
+
+        // ---------- Composables shared between the two layouts ----------
+        val header: @Composable () -> Unit = {
+            ScannerHeader()
+        }
+        val offlineBanner: @Composable () -> Unit = {
             if (!isOnline) {
-                Spacer(modifier = Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0xFFE57373).copy(alpha = 0.15f))
-                        .border(1.dp, Color(0xFFE57373), RoundedCornerShape(12.dp))
-                        .padding(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.CloudOff,
-                        contentDescription = "Offline",
-                        tint = Color(0xFFE57373),
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Column {
-                        Text(
-                            text = "Vous êtes actuellement hors-ligne 📡",
-                            color = Color(0xFFE57373),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "L'analyse horticole d'urgence basculera automatiquement sur la base autonome locale.",
-                            color = Color.White.copy(alpha = 0.7f),
-                            fontSize = 9.sp
-                        )
-                    }
-                }
+                OfflineBanner()
+                Spacer(modifier = Modifier.height(Spacing.sm))
             }
-
-            Spacer(modifier = Modifier.height(4.dp))
-            
-            // Organ selector — the 7 dedicated analysis pipelines (#6). Scrollable so
-            // every organ (leaf, flower, fruit, bark, seed, stem, root) is reachable.
-            LazyRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                items(
-                    listOf(
-                        "leaf" to "🍃 Feuille",
-                        "flower" to "🌸 Fleur",
-                        "fruit" to "🍎 Fruit",
-                        "bark" to "🪵 Écorce",
-                        "seed" to "🌰 Graine",
-                        "stem" to "🌱 Tige",
-                        "root" to "🪴 Racine"
-                    )
-                ) { (orgKey, orgLabel) ->
-                    val isSelected = selectedOrgan == orgKey
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (isSelected) BrandGreenPrimary else BrandDarkSurface)
-                            .border(1.dp, if (isSelected) Color.Transparent else Color.White.copy(alpha = 0.15f), RoundedCornerShape(12.dp))
-                            .clickable { viewModel.setScannerOrgan(orgKey) }
-                            .padding(horizontal = 14.dp, vertical = 9.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = orgLabel,
-                            color = if (isSelected) BrandDarkBg else Color.White,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            textAlign = TextAlign.Center
-                        )
-                    }
+        }
+        val organSelector: @Composable () -> Unit = {
+            OrganSelector(
+                selectedOrgan = selectedOrgan,
+                onSelect = { viewModel.setScannerOrgan(it) }
+            )
+        }
+        val viewfinder: @Composable () -> Unit = {
+            Viewfinder(
+                cameraGranted = cameraPermissionState.status.isGranted,
+                onRequestPermission = { cameraPermissionState.launchPermissionRequest() },
+                imageCapture = imageCapture,
+                isFlashEnabled = isFlashEnabled,
+                onToggleFlash = { isFlashEnabled = !isFlashEnabled },
+                minHeight = viewfinderMinHeight,
+                maxHeight = viewfinderMaxHeight
+            )
+        }
+        val botanicalPresets: @Composable () -> Unit = {
+            BotanicalPresets(
+                onSelectPreset = { preset ->
+                    val bitmap = SamplePlants.loadPresetBitmap(context, preset.imageType)
+                    onNavigateToLoading()
+                    viewModel.analyzePlantImage(
+                        bitmap = bitmap,
+                        presetName = preset.name,
+                        presetType = preset.imageType
+                    ) { id -> onNavigateToResult(id) }
                 }
-            }
-
-            // Central Smart Viewfinder with Real Video Stream + Laser Sweep
-            BoxWithConstraints(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(vertical = 16.dp)
-                    .clip(RoundedCornerShape(24.dp))
-                    .border(2.dp, BrandGreenPrimary.copy(alpha = 0.5f), RoundedCornerShape(24.dp))
-                    .background(BrandDarkSurface),
-                contentAlignment = Alignment.Center
-            ) {
-                if (cameraPermissionState.status.isGranted) {
-                    // Modern CameraX Viewfinder preview
-                    CameraPreview(
-                        modifier = Modifier.fillMaxSize(),
-                        isTorchOn = isFlashEnabled,
-                        imageCapture = imageCapture
-                    )
-
-                    // Compact premium floating flash activator / deactivator
-                    IconButton(
-                        onClick = { isFlashEnabled = !isFlashEnabled },
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(16.dp)
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(BrandDarkBg.copy(alpha = 0.65f))
-                            .border(1.dp, Color.White.copy(alpha = 0.15f), CircleShape)
-                            .testTag("flashlight_toggle_btn")
-                    ) {
-                        Icon(
-                            imageVector = if (isFlashEnabled) Icons.Rounded.FlashOn else Icons.Rounded.FlashOff,
-                            contentDescription = "Activer ou désactiver le flash",
-                            tint = if (isFlashEnabled) BrandGreenPrimary else Color.White,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-
-                    // Animated neon laser sweep horizontal line
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(4.dp)
-                            .align(Alignment.TopCenter)
-                            .offset(y = maxHeight * sweepProgress)
-                            .background(
-                                Brush.horizontalGradient(
-                                    colors = listOf(
-                                        Color.Transparent,
-                                        BrandGreenPrimary.copy(alpha = 0.1f),
-                                        BrandGreenPrimary,
-                                        Color.White,
-                                        BrandGreenPrimary,
-                                        BrandGreenPrimary.copy(alpha = 0.1f),
-                                        Color.Transparent
-                                    )
-                                )
-                            )
-                    )
-
-                    // Overlay target HUD indicators
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.align(Alignment.Center)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.CenterFocusStrong,
-                            contentDescription = "Target grid focus",
-                            tint = BrandGreenPrimary.copy(alpha = 0.7f),
-                            modifier = Modifier.size(80.dp)
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(20.dp))
-                                .background(BrandDarkBg.copy(alpha = 0.75f))
-                                .border(1.dp, BrandGreenPrimary.copy(alpha = 0.3f), RoundedCornerShape(20.dp))
-                                .padding(horizontal = 14.dp, vertical = 6.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(6.dp)
-                                    .clip(CircleShape)
-                                    .background(BrandGreenPrimary)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "Mise au point IA active",
-                                color = Color.White,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
-                            )
+            )
+        }
+        val capturedStrip: @Composable () -> Unit = {
+            if (capturedBitmaps.isNotEmpty()) {
+                CapturedPhotosStrip(
+                    bitmaps = capturedBitmaps,
+                    maxImages = viewModel.maxScannerImages,
+                    onRemove = { viewModel.removeScannerImage(it) },
+                    onClear = { viewModel.clearScannerImages() },
+                    onAnalyze = {
+                        onNavigateToLoading()
+                        viewModel.analyzePlantImages(capturedBitmaps, organ = selectedOrgan) { id ->
+                            onNavigateToResult(id)
                         }
                     }
-                } else {
-                    // Polite customized in-viewfinder permission proposal
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.PhotoCamera,
-                            contentDescription = null,
-                            tint = BrandGreenPrimary.copy(alpha = 0.8f),
-                            modifier = Modifier.size(56.dp)
-                        )
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Text(
-                            text = "Accès à la caméra requis",
-                            color = Color.White,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
-                            textAlign = TextAlign.Center
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = "Pour diagnostiquer et identifier instantanément vos feuilles ou fleurs, Plantia a besoin d'accéder à l'appareil photo.",
-                            color = Color.White.copy(alpha = 0.7f),
-                            fontSize = 12.sp,
-                            textAlign = TextAlign.Center,
-                            lineHeight = 18.sp
-                        )
-                        Spacer(modifier = Modifier.height(20.dp))
-                        Button(
-                            onClick = { cameraPermissionState.launchPermissionRequest() },
-                            colors = ButtonDefaults.buttonColors(containerColor = BrandGreenPrimary),
-                            shape = RoundedCornerShape(12.dp),
-                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp)
-                        ) {
-                            Text(
-                                text = "Autoriser l'appareil photo",
-                                color = BrandDarkBg,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                }
+                )
+                Spacer(modifier = Modifier.height(Spacing.sm))
             }
+        }
+        val manualEntryButton: @Composable () -> Unit = {
+            ManualEntryButton(onClick = { showManualDialog = true })
+        }
+        val cameraControls: @Composable () -> Unit = {
+            CameraControls(
+                onOpenGallery = { galleryLauncher.launch("image/*") },
+                onCapture = onCapture,
+                onShowInfo = {
+                    Toast.makeText(
+                        context,
+                        "Sélectionnez un échantillon ou prenez une photo de près pour analyse.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            )
+        }
 
-            // The Botanical Presets Section
+        if (!isWide) {
+            // ---------------- Compact (phone portrait) ----------------
+            // Column scrollable so the captured-photos section can appear without
+            // shrinking the viewfinder. THIS is the fix for the reported bug.
             Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 12.dp)
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
+                    .statusBarsPadding()
+                    .padding(horizontal = Spacing.xl, vertical = Spacing.lg),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text(
-                    text = "Échantillons botaniques (Analyse IA virtuelle)",
-                    color = BrandGreenPrimary,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(bottom = 8.dp)
-                )
-
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    items(SamplePlants.presets) { preset ->
-                        Card(
-                            colors = CardDefaults.cardColors(containerColor = BrandDarkSurface),
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier
-                                .width(220.dp)
-                                .clickable {
-                                    val bitmap = SamplePlants.loadPresetBitmap(context, preset.imageType)
-                                    onNavigateToLoading()
-                                    viewModel.analyzePlantImage(
-                                        bitmap = bitmap,
-                                        presetName = preset.name,
-                                        presetType = preset.imageType
-                                    ) { id ->
-                                        onNavigateToResult(id)
-                                    }
-                                }
-                                .testTag("scanner_preset_${preset.imageType}")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(40.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            if (preset.imageType == "healthy") HealthExcellent.copy(alpha = 0.2f)
-                                            else if (preset.imageType == "withered") HealthWarning.copy(alpha = 0.2f)
-                                            else HealthCritical.copy(alpha = 0.2f)
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(preset.iconEmoji, fontSize = 20.sp)
-                                }
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Column {
-                                    Text(
-                                        text = preset.name,
-                                        color = Color.White,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text(
-                                        text = "Analyser cet échantillon",
-                                        color = BrandGreenPrimary,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
+                header()
+                Spacer(modifier = Modifier.height(Spacing.md))
+                offlineBanner()
+                organSelector()
+                Spacer(modifier = Modifier.height(Spacing.md))
+                viewfinder()
+                Spacer(modifier = Modifier.height(Spacing.lg))
+                botanicalPresets()
+                Spacer(modifier = Modifier.height(Spacing.md))
+                capturedStrip()
+                manualEntryButton()
+                Spacer(modifier = Modifier.height(Spacing.md))
+                cameraControls()
+                Spacer(modifier = Modifier.height(Spacing.md))
             }
-
-            // Display captured multi-photo list if any
-            if (capturedBitmaps.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(8.dp))
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(BrandDarkSurface)
-                        .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(16.dp))
-                        .padding(12.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = "Photos capturées (${capturedBitmaps.size}/${viewModel.maxScannerImages}) :",
-                            color = Color.White,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (capturedBitmaps.size > 1) {
-                                Text(
-                                    text = "L'IA combinera ces angles 🎯",
-                                    color = BrandGreenPrimary,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Medium
-                                )
-                                Spacer(modifier = Modifier.width(10.dp))
-                            }
-                            Text(
-                                text = "Tout effacer",
-                                color = Color(0xFFE57373),
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable { viewModel.clearScannerImages() }
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        capturedBitmaps.forEachIndexed { idx, bmp ->
-                            Box(
-                                modifier = Modifier
-                                    .size(54.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .border(1.dp, BrandGreenPrimary.copy(alpha = 0.3f), RoundedCornerShape(8.dp))
-                            ) {
-                                androidx.compose.foundation.Image(
-                                    bitmap = bmp.asImageBitmap(),
-                                    contentDescription = "Photo $idx",
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentScale = androidx.compose.ui.layout.ContentScale.Crop
-                                )
-                                // Delete button — small badge, but with an
-                                // expanded 32dp touch target so it is easy to hit.
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .size(32.dp)
-                                        .clickable {
-                                            viewModel.removeScannerImage(idx)
-                                        },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(22.dp)
-                                            .background(Color.Red, CircleShape),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Close,
-                                            contentDescription = "Supprimer la photo ${idx + 1}",
-                                            tint = Color.White,
-                                            modifier = Modifier.size(13.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Button(
-                        onClick = {
-                            onNavigateToLoading()
-                            viewModel.analyzePlantImages(capturedBitmaps, organ = selectedOrgan) { id ->
-                                onNavigateToResult(id)
-                            }
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = BrandGreenPrimary),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(44.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Analytics,
-                            contentDescription = null,
-                            tint = BrandDarkBg,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Lancer l'analyse horticole (${capturedBitmaps.size} photo${if (capturedBitmaps.size > 1) "s" else ""})",
-                            color = BrandDarkBg,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-            }
-
-            Spacer(modifier = Modifier.height(4.dp))
-            
-            // Troubleshooting Option / Manual entry button (No photo required)
-            Button(
-                onClick = { showManualDialog = true },
-                colors = ButtonDefaults.buttonColors(containerColor = BrandDarkSurface),
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .testTag("manual_identification_btn"),
-                contentPadding = PaddingValues(horizontal = 16.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Search,
-                    contentDescription = null,
-                    tint = BrandGreenPrimary,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "Dépannage : Saisie Manuelle (Sans photo)",
-                    color = Color.White,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-
-            // Camera Controls Section
+        } else {
+            // ------------- Medium / Expanded (tablet / landscape / foldable) -------------
+            // Two-column layout:  Viewfinder on the left, controls stack on the right.
+            // Right column has its own scroll so viewfinder height stays stable.
             Row(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceEvenly
+                    .fillMaxSize()
+                    .navigationBarsPadding()
+                    .statusBarsPadding()
+                    .padding(Spacing.xl),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.xl),
             ) {
-                // Gallery access button
-                IconButton(
-                    onClick = { galleryLauncher.launch("image/*") },
-                    colors = IconButtonDefaults.iconButtonColors(containerColor = BrandDarkSurface),
-                    modifier = Modifier.size(56.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PhotoLibrary,
-                        contentDescription = "Ouvrir la galerie",
-                        tint = Color.White,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-
-                // Capture shutter action
-                Box(
+                Column(
                     modifier = Modifier
-                        .size(80.dp)
-                        .clip(CircleShape)
-                        .background(
-                            Brush.radialGradient(
-                                colors = listOf(BrandGreenPrimary, BrandGreenPrimary.copy(alpha = 0.4f))
-                            )
-                        )
-                        .clickable {
-                            if (cameraPermissionState.status.isGranted) {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                capturePhoto()
-                            } else {
-                                cameraPermissionState.launchPermissionRequest()
-                            }
-                        },
-                    contentAlignment = Alignment.Center
+                        .weight(if (widthClass == WindowWidthSize.Expanded) 0.6f else 0.55f)
+                        .fillMaxHeight()
+                        .verticalScroll(rememberScrollState()),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(60.dp)
-                            .clip(CircleShape)
-                            .background(Color.White),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.PhotoCamera,
-                            contentDescription = "Prendre photo",
-                            tint = BrandDarkBg,
-                            modifier = Modifier.size(28.dp)
-                        )
-                    }
+                    header()
+                    Spacer(modifier = Modifier.height(Spacing.md))
+                    offlineBanner()
+                    organSelector()
+                    Spacer(modifier = Modifier.height(Spacing.md))
+                    viewfinder()
+                    Spacer(modifier = Modifier.height(Spacing.md))
+                    cameraControls()
+                    Spacer(modifier = Modifier.height(Spacing.md))
                 }
-
-                // Info helpful popup indicator
-                IconButton(
-                    onClick = {
-                        Toast.makeText(
-                            context,
-                            "Sélectionnez un échantillon ou prenez une photo de près pour analyse.",
-                            Toast.LENGTH_LONG
-                        ).show()
-                    },
-                    colors = IconButtonDefaults.iconButtonColors(containerColor = BrandDarkSurface),
-                    modifier = Modifier.size(56.dp)
+                Column(
+                    modifier = Modifier
+                        .weight(if (widthClass == WindowWidthSize.Expanded) 0.4f else 0.45f)
+                        .fillMaxHeight()
+                        .verticalScroll(rememberScrollState()),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Info,
-                        contentDescription = "Conseils de scan",
-                        tint = Color.White,
-                        modifier = Modifier.size(24.dp)
-                    )
+                    capturedStrip()
+                    botanicalPresets()
+                    Spacer(modifier = Modifier.height(Spacing.md))
+                    manualEntryButton()
+                    Spacer(modifier = Modifier.height(Spacing.md))
                 }
             }
         }
 
-        // Custom Manual Entry Dialog for Fallbacks & Error support
         if (showManualDialog) {
-            AlertDialog(
-                onDismissRequest = { showManualDialog = false },
-                title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Rounded.Eco,
-                            contentDescription = null,
-                            tint = BrandGreenPrimary,
-                            modifier = Modifier.size(24.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Ajout Manuel Botanique",
-                            color = Color.White,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold
-                        )
+            ManualEntryDialog(
+                value = manualQueryName,
+                onValueChange = { manualQueryName = it },
+                onDismiss = { showManualDialog = false },
+                onConfirm = {
+                    val query = manualQueryName.trim()
+                    if (query.isNotBlank()) {
+                        showManualDialog = false
+                        manualQueryName = ""
+                        onNavigateToLoading()
+                        viewModel.registerPlantManually(query) { id -> onNavigateToResult(id) }
+                    } else {
+                        Toast.makeText(context, "Veuillez saisir un nom de plante", Toast.LENGTH_SHORT).show()
                     }
-                },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(
-                            text = "Une erreur d'appareil photo, de mise au point ou d'éclairage ? Entrez le nom (vulgaire ou scientifique) de la plante pour en générer sa fiche d'entretien complète.",
-                            color = Color.White.copy(alpha = 0.7f),
-                            fontSize = 13.sp
-                        )
-                        OutlinedTextField(
-                            value = manualQueryName,
-                            onValueChange = { manualQueryName = it },
-                            placeholder = { Text("Ex : Monstera Deliciosa, Ficus Lyrata, Tomate...", color = Color.White.copy(alpha = 0.4f)) },
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = BrandGreenPrimary,
-                                unfocusedBorderColor = Color.White.copy(alpha = 0.15f),
-                                focusedLabelColor = BrandGreenPrimary,
-                                focusedTextColor = Color.White,
-                                unfocusedTextColor = Color.White,
-                                cursorColor = BrandGreenPrimary
-                            ),
-                            singleLine = true,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("manual_plant_input")
-                        )
-                    }
-                },
-                confirmButton = {
-                    Button(
-                        onClick = {
-                            if (manualQueryName.isNotBlank()) {
-                                val query = manualQueryName.trim()
-                                showManualDialog = false
-                                manualQueryName = ""
-                                onNavigateToLoading()
-                                viewModel.registerPlantManually(query) { id ->
-                                    onNavigateToResult(id)
-                                }
-                            } else {
-                                Toast.makeText(context, "Veuillez saisir un nom de plante", Toast.LENGTH_SHORT).show()
-                            }
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = BrandGreenPrimary),
-                        enabled = manualQueryName.isNotBlank()
-                    ) {
-                        Text("Rechercher & Créer", color = BrandDarkBg, fontWeight = FontWeight.Bold)
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showManualDialog = false }) {
-                        Text("Annuler", color = Color.White.copy(alpha = 0.6f))
-                    }
-                },
-                containerColor = BrandDarkSurface,
-                shape = RoundedCornerShape(20.dp)
+                }
             )
         }
     }
+}
+
+// =========================================================================
+// Sub-composables — split for readability and testability.
+// =========================================================================
+
+@Composable
+private fun ScannerHeader() {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = "Scanner Horticole",
+            color = Color.White,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Icon(
+            imageVector = Icons.Rounded.Verified,
+            contentDescription = "AI Scanner Engine certification",
+            tint = BrandGreenPrimary,
+            modifier = Modifier.size(24.dp)
+        )
+    }
+}
+
+@Composable
+private fun OfflineBanner() {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(Radius.ShapeMd)
+            .background(Color(0xFFE57373).copy(alpha = 0.15f))
+            .border(1.dp, Color(0xFFE57373), Radius.ShapeMd)
+            .padding(Spacing.md),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.CloudOff,
+            contentDescription = "Offline",
+            tint = Color(0xFFE57373),
+            modifier = Modifier.size(20.dp)
+        )
+        Spacer(modifier = Modifier.width(Spacing.sm))
+        Column {
+            Text(
+                text = "Vous êtes actuellement hors-ligne 📡",
+                color = Color(0xFFE57373),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "L'analyse horticole d'urgence basculera automatiquement sur la base autonome locale.",
+                color = Color.White.copy(alpha = 0.7f),
+                fontSize = 9.sp
+            )
+        }
+    }
+}
+
+@Composable
+private fun OrganSelector(selectedOrgan: String, onSelect: (String) -> Unit) {
+    LazyRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        items(
+            listOf(
+                "leaf" to "🍃 Feuille",
+                "flower" to "🌸 Fleur",
+                "fruit" to "🍎 Fruit",
+                "bark" to "🪵 Écorce",
+                "seed" to "🌰 Graine",
+                "stem" to "🌱 Tige",
+                "root" to "🪴 Racine"
+            )
+        ) { (orgKey, orgLabel) ->
+            val isSelected = selectedOrgan == orgKey
+            Box(
+                modifier = Modifier
+                    .clip(Radius.ShapeMd)
+                    .background(if (isSelected) BrandGreenPrimary else BrandDarkSurface)
+                    .border(
+                        1.dp,
+                        if (isSelected) Color.Transparent else Color.White.copy(alpha = 0.15f),
+                        Radius.ShapeMd
+                    )
+                    .clickable { onSelect(orgKey) }
+                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = orgLabel,
+                    color = if (isSelected) BrandDarkBg else Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Viewfinder(
+    cameraGranted: Boolean,
+    onRequestPermission: () -> Unit,
+    imageCapture: ImageCapture,
+    isFlashEnabled: Boolean,
+    onToggleFlash: () -> Unit,
+    minHeight: Dp,
+    maxHeight: Dp
+) {
+    val infiniteTransition = rememberInfiniteTransition(label = "laserScanner")
+    val sweepProgress by infiniteTransition.animateFloat(
+        initialValue = 0.05f,
+        targetValue = 0.95f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(2400, easing = EaseInOutSine),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "laserProgress"
+    )
+
+    // aspectRatio keeps a 3:4 portrait frame; heightIn bounds it against tiny/huge screens.
+    // No .weight, no SpaceBetween  ->  size is stable when other sections appear.
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .aspectRatio(3f / 4f)
+            .heightIn(min = minHeight, max = maxHeight)
+            .clip(Radius.ShapeXxl)
+            .border(2.dp, BrandGreenPrimary.copy(alpha = 0.5f), Radius.ShapeXxl)
+            .background(BrandDarkSurface),
+        contentAlignment = Alignment.Center
+    ) {
+        // Actual measured height of the viewfinder — used to animate the laser
+        // sweep so it stays within the frame regardless of screen size.
+        val measuredHeight = this.maxHeight
+        if (cameraGranted) {
+            CameraPreview(
+                modifier = Modifier.fillMaxSize(),
+                isTorchOn = isFlashEnabled,
+                imageCapture = imageCapture
+            )
+            IconButton(
+                onClick = onToggleFlash,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(Spacing.lg)
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(BrandDarkBg.copy(alpha = 0.65f))
+                    .border(1.dp, Color.White.copy(alpha = 0.15f), CircleShape)
+                    .testTag("flashlight_toggle_btn")
+            ) {
+                Icon(
+                    imageVector = if (isFlashEnabled) Icons.Rounded.FlashOn else Icons.Rounded.FlashOff,
+                    contentDescription = "Activer ou désactiver le flash",
+                    tint = if (isFlashEnabled) BrandGreenPrimary else Color.White,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .align(Alignment.TopCenter)
+                    .offset(y = measuredHeight * sweepProgress)
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                BrandGreenPrimary.copy(alpha = 0.1f),
+                                BrandGreenPrimary,
+                                Color.White,
+                                BrandGreenPrimary,
+                                BrandGreenPrimary.copy(alpha = 0.1f),
+                                Color.Transparent
+                            )
+                        )
+                    )
+            )
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.align(Alignment.Center)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.CenterFocusStrong,
+                    contentDescription = "Target grid focus",
+                    tint = BrandGreenPrimary.copy(alpha = 0.7f),
+                    modifier = Modifier.size(80.dp)
+                )
+                Spacer(modifier = Modifier.height(Spacing.md))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier
+                        .clip(Radius.ShapeXl)
+                        .background(BrandDarkBg.copy(alpha = 0.75f))
+                        .border(1.dp, BrandGreenPrimary.copy(alpha = 0.3f), Radius.ShapeXl)
+                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(BrandGreenPrimary)
+                    )
+                    Spacer(modifier = Modifier.width(Spacing.sm))
+                    Text(
+                        text = "Mise au point IA active",
+                        color = Color.White,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(Spacing.xxl),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PhotoCamera,
+                    contentDescription = null,
+                    tint = BrandGreenPrimary.copy(alpha = 0.8f),
+                    modifier = Modifier.size(56.dp)
+                )
+                Spacer(modifier = Modifier.height(Spacing.md))
+                Text(
+                    text = "Accès à la caméra requis",
+                    color = Color.White,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(modifier = Modifier.height(Spacing.sm))
+                Text(
+                    text = "Pour diagnostiquer et identifier instantanément vos feuilles ou fleurs, Plantia a besoin d'accéder à l'appareil photo.",
+                    color = Color.White.copy(alpha = 0.7f),
+                    fontSize = 12.sp,
+                    textAlign = TextAlign.Center,
+                    lineHeight = 18.sp
+                )
+                Spacer(modifier = Modifier.height(Spacing.xl))
+                Button(
+                    onClick = onRequestPermission,
+                    colors = ButtonDefaults.buttonColors(containerColor = BrandGreenPrimary),
+                    shape = Radius.ShapeMd,
+                    contentPadding = PaddingValues(horizontal = Spacing.xl, vertical = Spacing.md)
+                ) {
+                    Text(
+                        text = "Autoriser l'appareil photo",
+                        color = BrandDarkBg,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BotanicalPresets(onSelectPreset: (com.example.ui.util.SamplePlantPreset) -> Unit) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = "Échantillons botaniques (Analyse IA virtuelle)",
+            color = BrandGreenPrimary,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(bottom = Spacing.sm)
+        )
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            items(SamplePlants.presets) { preset ->
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = BrandDarkSurface),
+                    shape = Radius.ShapeLg,
+                    modifier = Modifier
+                        .width(220.dp)
+                        .clickable { onSelectPreset(preset) }
+                        .testTag("scanner_preset_${preset.imageType}")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(Spacing.md),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    when (preset.imageType) {
+                                        "healthy" -> HealthExcellent.copy(alpha = 0.2f)
+                                        "withered" -> HealthWarning.copy(alpha = 0.2f)
+                                        else -> HealthCritical.copy(alpha = 0.2f)
+                                    }
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(preset.iconEmoji, fontSize = 20.sp)
+                        }
+                        Spacer(modifier = Modifier.width(Spacing.sm))
+                        Column {
+                            Text(
+                                text = preset.name,
+                                color = Color.White,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Analyser cet échantillon",
+                                color = BrandGreenPrimary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CapturedPhotosStrip(
+    bitmaps: List<Bitmap>,
+    maxImages: Int,
+    onRemove: (Int) -> Unit,
+    onClear: () -> Unit,
+    onAnalyze: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(Radius.ShapeLg)
+            .background(BrandDarkSurface)
+            .border(1.dp, Color.White.copy(alpha = 0.1f), Radius.ShapeLg)
+            .padding(Spacing.md)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = "Photos capturées (${bitmaps.size}/$maxImages) :",
+                color = Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (bitmaps.size > 1) {
+                    Text(
+                        text = "L'IA combinera ces angles 🎯",
+                        color = BrandGreenPrimary,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Spacer(modifier = Modifier.width(Spacing.md))
+                }
+                Text(
+                    text = "Tout effacer",
+                    color = Color(0xFFE57373),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .clip(Radius.ShapeSm)
+                        .clickable { onClear() }
+                        .padding(horizontal = Spacing.sm, vertical = Spacing.xxs)
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(Spacing.md))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            bitmaps.forEachIndexed { idx, bmp ->
+                Box(
+                    modifier = Modifier
+                        .size(54.dp)
+                        .clip(Radius.ShapeSm)
+                        .border(1.dp, BrandGreenPrimary.copy(alpha = 0.3f), Radius.ShapeSm)
+                ) {
+                    androidx.compose.foundation.Image(
+                        bitmap = bmp.asImageBitmap(),
+                        contentDescription = "Photo $idx",
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop
+                    )
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .size(32.dp)
+                            .clickable { onRemove(idx) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(22.dp)
+                                .background(Color.Red, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Supprimer la photo ${idx + 1}",
+                                tint = Color.White,
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(Spacing.md))
+        Button(
+            onClick = onAnalyze,
+            colors = ButtonDefaults.buttonColors(containerColor = BrandGreenPrimary),
+            shape = Radius.ShapeMd,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(44.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Analytics,
+                contentDescription = null,
+                tint = BrandDarkBg,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(Spacing.sm))
+            Text(
+                text = "Lancer l'analyse horticole (${bitmaps.size} photo${if (bitmaps.size > 1) "s" else ""})",
+                color = BrandDarkBg,
+                fontWeight = FontWeight.Bold,
+                fontSize = 13.sp
+            )
+        }
+    }
+}
+
+@Composable
+private fun ManualEntryButton(onClick: () -> Unit) {
+    Button(
+        onClick = onClick,
+        colors = ButtonDefaults.buttonColors(containerColor = BrandDarkSurface),
+        shape = Radius.ShapeLg,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .testTag("manual_identification_btn"),
+        contentPadding = PaddingValues(horizontal = Spacing.lg)
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Search,
+            contentDescription = null,
+            tint = BrandGreenPrimary,
+            modifier = Modifier.size(20.dp)
+        )
+        Spacer(modifier = Modifier.width(Spacing.sm))
+        Text(
+            text = "Dépannage : Saisie Manuelle (Sans photo)",
+            color = Color.White,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+    }
+}
+
+@Composable
+private fun CameraControls(
+    onOpenGallery: () -> Unit,
+    onCapture: () -> Unit,
+    onShowInfo: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceEvenly
+    ) {
+        IconButton(
+            onClick = onOpenGallery,
+            colors = IconButtonDefaults.iconButtonColors(containerColor = BrandDarkSurface),
+            modifier = Modifier.size(56.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.PhotoLibrary,
+                contentDescription = "Ouvrir la galerie",
+                tint = Color.White,
+                modifier = Modifier.size(24.dp)
+            )
+        }
+        Box(
+            modifier = Modifier
+                .size(80.dp)
+                .clip(CircleShape)
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(BrandGreenPrimary, BrandGreenPrimary.copy(alpha = 0.4f))
+                    )
+                )
+                .clickable { onCapture() },
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(60.dp)
+                    .clip(CircleShape)
+                    .background(Color.White),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PhotoCamera,
+                    contentDescription = "Prendre photo",
+                    tint = BrandDarkBg,
+                    modifier = Modifier.size(28.dp)
+                )
+            }
+        }
+        IconButton(
+            onClick = onShowInfo,
+            colors = IconButtonDefaults.iconButtonColors(containerColor = BrandDarkSurface),
+            modifier = Modifier.size(56.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Info,
+                contentDescription = "Conseils de scan",
+                tint = Color.White,
+                modifier = Modifier.size(24.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ManualEntryDialog(
+    value: String,
+    onValueChange: (String) -> Unit,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Rounded.Eco,
+                    contentDescription = null,
+                    tint = BrandGreenPrimary,
+                    modifier = Modifier.size(24.dp)
+                )
+                Spacer(modifier = Modifier.width(Spacing.sm))
+                Text(
+                    text = "Ajout Manuel Botanique",
+                    color = Color.White,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
+                Text(
+                    text = "Une erreur d'appareil photo, de mise au point ou d'éclairage ? Entrez le nom (vulgaire ou scientifique) de la plante pour en générer sa fiche d'entretien complète.",
+                    color = Color.White.copy(alpha = 0.7f),
+                    fontSize = 13.sp
+                )
+                OutlinedTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    placeholder = {
+                        Text(
+                            "Ex : Monstera Deliciosa, Ficus Lyrata, Tomate...",
+                            color = Color.White.copy(alpha = 0.4f)
+                        )
+                    },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = BrandGreenPrimary,
+                        unfocusedBorderColor = Color.White.copy(alpha = 0.15f),
+                        focusedLabelColor = BrandGreenPrimary,
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                        cursorColor = BrandGreenPrimary
+                    ),
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("manual_plant_input")
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                colors = ButtonDefaults.buttonColors(containerColor = BrandGreenPrimary),
+                enabled = value.isNotBlank()
+            ) {
+                Text("Rechercher & Créer", color = BrandDarkBg, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Annuler", color = Color.White.copy(alpha = 0.6f))
+            }
+        },
+        containerColor = BrandDarkSurface,
+        shape = Radius.ShapeXl
+    )
 }
 
 @Composable
@@ -840,9 +991,11 @@ fun CameraPreview(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val previewView = remember { androidx.camera.view.PreviewView(context).apply {
-        scaleType = androidx.camera.view.PreviewView.ScaleType.FILL_CENTER
-    } }
+    val previewView = remember {
+        PreviewView(context).apply {
+            scaleType = PreviewView.ScaleType.FILL_CENTER
+        }
+    }
 
     LaunchedEffect(lifecycleOwner, isTorchOn) {
         val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
@@ -873,7 +1026,6 @@ fun CameraPreview(
     )
 }
 
-/** Converts a JPEG [ImageProxy] from ImageCapture into an upright [Bitmap]. */
 private fun imageProxyToBitmap(image: ImageProxy): Bitmap {
     val buffer = image.planes[0].buffer
     val bytes = ByteArray(buffer.remaining())
