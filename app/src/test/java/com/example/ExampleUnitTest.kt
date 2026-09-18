@@ -4,10 +4,19 @@ import com.example.ui.util.BotanicalEncyclopedia
 import com.example.ui.util.SamplePlants
 import org.junit.Assert.*
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
  * Suite de tests unitaires et audit de la base de connaissances botaniques locale de l'application Plantia AI.
+ *
+ * Some integrity checks exercise SamplePlants, which creates Android Bitmap/Canvas objects.
+ * Running this suite with Robolectric gives those tests a real Android-compatible JVM runtime
+ * instead of relying on the non-functional android.jar stubs used by plain local unit tests.
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
 class ExampleUnitTest {
   @Test
   fun addition_isCorrect() {
