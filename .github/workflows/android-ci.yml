@@ -24,7 +24,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -42,13 +42,18 @@ jobs:
         run: ./gradlew assembleDebug --stacktrace
 
       - name: Run Android lint
+        id: lint
+        continue-on-error: true
         run: ./gradlew lintDebug --stacktrace
 
       - name: Run unit tests
+        id: unit_tests
+        if: always()
+        continue-on-error: true
         run: ./gradlew testDebugUnitTest --stacktrace
 
-      - name: Upload validation reports on failure
-        if: failure()
+      - name: Upload validation reports
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: android-validation-reports
@@ -58,3 +63,12 @@ jobs:
             app/build/reports/lint-results-debug.xml
           if-no-files-found: ignore
           retention-days: 7
+
+      - name: Enforce validation result
+        if: always()
+        shell: bash
+        run: |
+          if [[ "${{ steps.lint.outcome }}" != "success" || "${{ steps.unit_tests.outcome }}" != "success" ]]; then
+            echo "Android validation failed: lint=${{ steps.lint.outcome }}, tests=${{ steps.unit_tests.outcome }}"
+            exit 1
+          fi
