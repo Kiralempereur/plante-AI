@@ -17,8 +17,10 @@ val BrandGreenContainer = Color(0xFFB7F1CA)
 val BrandGreenSecondary = Color(0xFF3D6B4F)
 val BrandGreenTertiary = Color(0xFF1D5D4E)
 
-val BrandDarkBg = Color(0xFF0C130E)
-val BrandDarkSurface = Color(0xFF121B15)
+// Layered botanical dark surfaces: the stronger separation makes camera/scanner
+// controls and cards readable without relying on expensive shadows or blur.
+val BrandDarkBg = Color(0xFF08110C)
+val BrandDarkSurface = Color(0xFF142219)
 
 val BrandLightBg = Color(0xFFF3FAF5)
 val BrandLightSurface = Color(0xFFFFFFFF)
@@ -39,4 +41,3 @@ val BrandGold = Color(0xFFFFC65C)
 val BrandSky = Color(0xFF5EC4FF)
 val GlassStroke = Color(0x1AFFFFFF)      // subtle white hairline for glass edges
 val GlassFill = Color(0x14FFFFFF)        // translucent fill for glass surfaces
-
