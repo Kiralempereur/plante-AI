@@ -25,12 +25,13 @@ val BrandDarkSurface = Color(0xFF142219)
 val BrandLightBg = Color(0xFFF3FAF5)
 val BrandLightSurface = Color(0xFFFFFFFF)
 
-// Diagnostic semantic colors
-val HealthExcellent = Color(0xFF2E7D32)
-val HealthGood = Color(0xFF558B2F)
-val HealthWarning = Color(0xFFF57F17)
-val HealthCritical = Color(0xFFBF360C)
-val HealthUnknown = Color(0xFF546E7A)
+// Diagnostic semantic colors — deliberately brighter than the brand palette so
+// health states remain distinguishable on the app's dominant dark surfaces.
+val HealthExcellent = Color(0xFF4CAF50)
+val HealthGood = Color(0xFF8BC34A)
+val HealthWarning = Color(0xFFFFB300)
+val HealthCritical = Color(0xFFFF7043)
+val HealthUnknown = Color(0xFF90A4AE)
 
 // Expressive premium accents (Material 3 Expressive direction, 2026 refresh).
 // Used for hero surfaces, glass highlights, CTAs and the animated nav indicator.
