@@ -10,7 +10,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -112,21 +111,28 @@ fun HomeScreen(
 
     Scaffold(
         floatingActionButton = {
-            FloatingActionButton(
+            ExtendedFloatingActionButton(
                 onClick = onNavigateToScan,
                 containerColor = BrandGreenVivid,
                 contentColor = Color(0xFF04120C),
-                shape = CircleShape,
+                shape = Radius.ShapeXl,
+                icon = {
+                    Icon(
+                        imageVector = Icons.Rounded.CenterFocusStrong,
+                        contentDescription = null,
+                        modifier = Modifier.size(24.dp)
+                    )
+                },
+                text = {
+                    Text(
+                        text = "Scanner une plante",
+                        fontWeight = FontWeight.Bold
+                    )
+                },
                 modifier = Modifier
-                    .padding(bottom = 72.dp) // Offset above standard navigation bar line
+                    .padding(bottom = 72.dp)
                     .testTag("scan_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Add,
-                    contentDescription = "Commencer un nouveau scan",
-                    modifier = Modifier.size(32.dp)
-                )
-            }
+            )
         },
         containerColor = MaterialTheme.colorScheme.background
     ) { innerPadding ->
