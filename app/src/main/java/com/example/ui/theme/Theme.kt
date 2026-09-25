@@ -23,6 +23,9 @@ private val DarkColorScheme =
     onTertiary = Color.White,
     onBackground = Color(0xFFE2E3DF),
     onSurface = Color(0xFFE2E3DF),
+    surfaceVariant = Color(0xFF1B2A20),
+    onSurfaceVariant = Color(0xFFC3CCC5),
+    outline = Color(0xFF849188),
     primaryContainer = BrandGreenPrimary.copy(alpha = 0.3f),
     onPrimaryContainer = Color.White
   )
