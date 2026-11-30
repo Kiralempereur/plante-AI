@@ -410,7 +410,8 @@ fun ProfileScreen(
                             }
                             val emailIntent = Intent(Intent.ACTION_SENDTO).apply {
                                 data = android.net.Uri.parse("mailto:")
-                                putExtra(Intent.EXTRA_EMAIL, arrayOf("support@example.com"))
+                                // Injected from .env (SUPPORT_EMAIL) so no personal address lives in the repo.
+                                putExtra(Intent.EXTRA_EMAIL, arrayOf(com.example.BuildConfig.SUPPORT_EMAIL))
                                 putExtra(Intent.EXTRA_SUBJECT, "Retour bêta — Plantia AI")
                                 putExtra(Intent.EXTRA_TEXT, body)
                             }
