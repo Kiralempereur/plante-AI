@@ -34,12 +34,10 @@ import kotlinx.coroutines.joinAll
 
 @Composable
 fun ChatScreen(
-    viewModel: PlantiaViewModel,
-    onNavigateToPremium: () -> Unit
+    viewModel: PlantiaViewModel
 ) {
     val messages by viewModel.chatMessages.collectAsState()
     val isChatLoading by viewModel.isChatLoading.collectAsState()
-    val isPremium by viewModel.isPremium.collectAsState()
     val lastPlant by viewModel.lastAnalysis.collectAsState()
 
     var textInput by remember { mutableStateOf("") }
@@ -105,37 +103,6 @@ fun ChatScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            // High-Empathy Premium lock banner
-            if (!isPremium) {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = BrandGreenContainer.copy(alpha = 0.3f)),
-                    shape = RoundedCornerShape(0.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Rounded.Lock, contentDescription = "Premium item lock badge", tint = BrandGreenPrimary, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = "Le chat IA est une fonctionnalité Premium. Débloquez-le ainsi que des analyses horticoles illimitées.",
-                            fontSize = 12.sp,
-                            color = BrandGreenPrimary,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        TextButton(
-                            onClick = onNavigateToPremium,
-                            modifier = Modifier.testTag("chat_premium_unlock")
-                        ) {
-                            Text("Découvrir", color = BrandGreenPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
-                        }
-                    }
-                }
-            }
-
             // Superimposed Last Scanned Plant Active Subject
             lastPlant?.let { plant ->
                 Card(

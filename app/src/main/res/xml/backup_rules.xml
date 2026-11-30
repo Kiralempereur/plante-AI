@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?><!--
    Backup is disabled at the application level (android:allowBackup="false").
    These rules act as defense-in-depth: even if backup is ever re-enabled,
-   the local Room database and preferences (which include the premium flag
+   the local Room database and preferences (user settings
    and cached analyses) must never leave the device.
    See https://developer.android.com/guide/topics/data/autobackup
 -->

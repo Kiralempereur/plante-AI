@@ -56,8 +56,6 @@ class PlantiaViewModel(application: Application) : AndroidViewModel(application)
     private val _lastAnalysis = MutableStateFlow<PlantAnalysis?>(null)
     val lastAnalysis: StateFlow<PlantAnalysis?> = _lastAnalysis.asStateFlow()
 
-    private val _isPremium = MutableStateFlow(prefs.isPremium)
-    val isPremium: StateFlow<Boolean> = _isPremium.asStateFlow()
 
     private val _isDarkTheme = MutableStateFlow(prefs.isDarkTheme)
     val isDarkTheme: StateFlow<Boolean> = _isDarkTheme.asStateFlow()
@@ -277,11 +275,6 @@ class PlantiaViewModel(application: Application) : AndroidViewModel(application)
     fun completeOnboarding(onNavigate: () -> Unit) {
         prefs.isOnboardingCompleted = true
         onNavigate()
-    }
-
-    fun setPremium(premium: Boolean) {
-        prefs.isPremium = premium
-        _isPremium.value = premium
     }
 
     fun clearError() {

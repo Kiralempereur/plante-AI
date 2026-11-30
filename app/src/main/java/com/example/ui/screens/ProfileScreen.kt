@@ -31,13 +31,11 @@ import com.example.ui.viewmodel.PlantiaViewModel
 @Composable
 fun ProfileScreen(
     viewModel: PlantiaViewModel,
-    onNavigateToPremium: () -> Unit,
     onNavigateToAuth: () -> Unit = {},
     onNavigateToAdmin: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val analyses by viewModel.historyList.collectAsState()
-    val isPremium by viewModel.isPremium.collectAsState()
     val isDarkTheme by viewModel.isDarkTheme.collectAsState()
     val userName by viewModel.userName.collectAsState()
     val profilePhotoPath by viewModel.profilePhotoPath.collectAsState()
@@ -243,21 +241,11 @@ fun ProfileScreen(
                                     .clickable { showNameDialog = true }
                             )
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Rounded.WorkspacePremium,
-                                tint = if (isPremium) Color(0xFFFFBF00) else Color.Gray,
-                                contentDescription = "Statut Premium",
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = if (isPremium) "Membre Premium" else "Utilisateur Gratuit",
-                                fontSize = 12.sp,
-                                color = if (isPremium) BrandGreenNeon else Color.Gray,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
+                        Text(
+                            text = "Jardinier Plantia",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }
@@ -338,31 +326,6 @@ fun ProfileScreen(
                         subtitle = if (isDarkTheme) "Thème Sombre actif" else "Thème Clair actif",
                         onClick = {
                             viewModel.toggleTheme()
-                        }
-                    )
-
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), thickness = 1.dp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
-
-                    // Subscription portal link toggle
-                    SettingsRowItem(
-                        icon = Icons.Rounded.Star,
-                        iconColor = Color(0xFFFFBF00),
-                        title = "Gérer mon abonnement",
-                        subtitle = if (isPremium) "Plantia Premium actif" else "Passer à l'offre Premium",
-                        onClick = onNavigateToPremium
-                    )
-
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp), thickness = 1.dp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
-
-                    // Simulated checkout manual setup for offline test parameters
-                    SettingsRowItem(
-                        icon = Icons.Rounded.Cached,
-                        iconColor = BrandGreenPrimary,
-                        title = "Simuler Premium (Test)",
-                        subtitle = if (isPremium) "Désactiver Premium" else "Activer Premium",
-                        onClick = {
-                            viewModel.setPremium(!isPremium)
-                            Toast.makeText(context, "Premium toggled on/off !", Toast.LENGTH_SHORT).show()
                         }
                     )
 

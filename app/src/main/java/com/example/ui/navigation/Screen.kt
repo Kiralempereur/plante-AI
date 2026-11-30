@@ -10,7 +10,6 @@ sealed class Screen(val route: String) {
         fun createRoute(analysisId: String) = "analysis_result/$analysisId"
     }
     object Chat : Screen("chat")
-    object Premium : Screen("premium")
     object Profile : Screen("profile")
     object Auth : Screen("auth")
     object AdminPanel : Screen("admin_panel")

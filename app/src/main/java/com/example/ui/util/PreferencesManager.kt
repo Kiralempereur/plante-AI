@@ -10,9 +10,6 @@ class PreferencesManager(context: Context) {
         get() = prefs.getBoolean("onboarding_completed", false)
         set(value) = prefs.edit().putBoolean("onboarding_completed", value).apply()
 
-    var isPremium: Boolean
-        get() = prefs.getBoolean("is_premium", false)
-        set(value) = prefs.edit().putBoolean("is_premium", value).apply()
 
     var lastTestedBitmap: String?
         get() = prefs.getString("last_bitmap_key", null)

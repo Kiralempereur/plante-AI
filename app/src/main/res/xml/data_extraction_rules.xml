@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?><!--
    Controls what is included in cloud backups and device-to-device transfers
    on Android 12+. The local database, cached plant images and the
-   preferences (premium flag included) are excluded from both channels so
+   preferences are excluded from both channels so
    they cannot be exfiltrated via a modified backup/restore.
    See https://developer.android.com/about/versions/12/backup-restore#xml-changes
 -->

@@ -41,13 +41,11 @@ fun HomeScreen(
     viewModel: PlantiaViewModel,
     onNavigateToScan: () -> Unit,
     onNavigateToDetail: (String) -> Unit,
-    onNavigateToPremium: () -> Unit,
     onNavigateToProfile: () -> Unit,
     onNavigateToLoading: () -> Unit,
     onNavigateToChat: () -> Unit
 ) {
     val analyses by viewModel.historyList.collectAsState()
-    val isPremium by viewModel.isPremium.collectAsState()
     val context = LocalContext.current
 
     // Search fields
@@ -163,27 +161,8 @@ fun HomeScreen(
                         )
                     }
 
-                    // Header buttons (Premium tag and settings/profile access)
+                    // Header button: profile access
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (!isPremium) {
-                            IconButton(
-                                onClick = onNavigateToPremium,
-                                colors = IconButtonDefaults.iconButtonColors(
-                                    containerColor = BrandGreenContainer.copy(alpha = 0.4f),
-                                    contentColor = BrandGreenPrimary
-                                ),
-                                modifier = Modifier
-                                    .padding(end = 8.dp)
-                                    .testTag("premium_upgrade_header")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Verified,
-                                    contentDescription = "Passez Premium",
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
-                        }
-
                         IconButton(
                             onClick = onNavigateToProfile,
                             modifier = Modifier

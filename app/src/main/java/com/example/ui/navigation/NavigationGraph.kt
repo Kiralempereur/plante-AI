@@ -52,7 +52,6 @@ fun MainAppLayout(
                         Triple(Screen.Home.route, "Jardin", Icons.Rounded.LocalFlorist),
                         Triple(Screen.Scanner.route, "Scanner", Icons.Rounded.PhotoCamera),
                         Triple(Screen.Chat.route, "Assistant", Icons.Rounded.Chat),
-                        Triple(Screen.Premium.route, "Premium", Icons.Rounded.WorkspacePremium),
                         Triple(Screen.Profile.route, "Profil", Icons.Rounded.AccountCircle)
                     )
 
@@ -187,7 +186,6 @@ fun MainAppLayout(
                             popUpTo(Screen.AnalysisLoading.route) { inclusive = true }
                         }
                     },
-                    onNavigateToPremium = { navController.navigate(Screen.Premium.route) },
                     onNavigateToProfile = { navController.navigate(Screen.Profile.route) },
                     onNavigateToLoading = { navController.navigate(Screen.AnalysisLoading.route) },
                     onNavigateToChat = { navController.navigate(Screen.Chat.route) }
@@ -234,23 +232,12 @@ fun MainAppLayout(
             }
 
             composable(Screen.Chat.route) {
-                ChatScreen(
-                    viewModel = viewModel,
-                    onNavigateToPremium = { navController.navigate(Screen.Premium.route) }
-                )
-            }
-
-            composable(Screen.Premium.route) {
-                PremiumScreen(
-                    viewModel = viewModel,
-                    onNavigateBack = { navController.popBackStack() }
-                )
+                ChatScreen(viewModel = viewModel)
             }
 
             composable(Screen.Profile.route) {
                 ProfileScreen(
                     viewModel = viewModel,
-                    onNavigateToPremium = { navController.navigate(Screen.Premium.route) },
                     onNavigateToAuth = { navController.navigate(Screen.Auth.route) },
                     onNavigateToAdmin = { navController.navigate(Screen.AdminPanel.route) }
                 )
