@@ -420,7 +420,7 @@ private fun OfflineBanner() {
         Spacer(modifier = Modifier.width(Spacing.sm))
         Column {
             Text(
-                text = "Vous êtes actuellement hors-ligne 📡",
+                text = "Vous êtes actuellement hors-ligne",
                 color = Color(0xFFE57373),
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold
@@ -443,13 +443,13 @@ private fun OrganSelector(selectedOrgan: String, onSelect: (String) -> Unit) {
     ) {
         items(
             listOf(
-                "leaf" to "🍃 Feuille",
-                "flower" to "🌸 Fleur",
-                "fruit" to "🍎 Fruit",
-                "bark" to "🪵 Écorce",
-                "seed" to "🌰 Graine",
-                "stem" to "🌱 Tige",
-                "root" to "🪴 Racine"
+                "leaf" to "Feuille",
+                "flower" to "Fleur",
+                "fruit" to "Fruit",
+                "bark" to "Écorce",
+                "seed" to "Graine",
+                "stem" to "Tige",
+                "root" to "Racine"
             )
         ) { (orgKey, orgLabel) ->
             val isSelected = selectedOrgan == orgKey
@@ -760,7 +760,7 @@ private fun CapturedPhotosStrip(
         if (bitmaps.size > 1) {
             Spacer(modifier = Modifier.height(Spacing.xxs))
             Text(
-                text = "L'IA combinera ces angles 🎯",
+                text = "L'IA combinera ces angles",
                 color = BrandGreenPrimary,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Medium

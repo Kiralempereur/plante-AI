@@ -78,7 +78,7 @@ fun AnalysisResultScreen(
     }
     val animatedScore by animateFloatAsState(
         targetValue = if (animationTriggered && plant != null) plant.healthScore.toFloat() else 0f,
-        animationSpec = tween(durationMillis = 1600, easing = EaseOutBack),
+        animationSpec = tween(durationMillis = 900, easing = FastOutSlowInEasing),
         label = "animatedScoreProgress"
     )
 
@@ -89,7 +89,7 @@ fun AnalysisResultScreen(
                 .background(MaterialTheme.colorScheme.background),
             contentAlignment = Alignment.Center
         ) {
-            CircularProgressIndicator(color = BrandGreenPrimary)
+            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
         }
         return
     }
@@ -186,14 +186,14 @@ fun AnalysisResultScreen(
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.surface)
             ) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Retour", tint = BrandGreenPrimary)
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Retour", tint = MaterialTheme.colorScheme.primary)
             }
 
             Text(
                 text = "Diagnostic IA",
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
-                color = BrandGreenPrimary
+                color = MaterialTheme.colorScheme.primary
             )
 
             IconButton(
@@ -206,7 +206,7 @@ fun AnalysisResultScreen(
                 Icon(
                     imageVector = if (plant.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                     contentDescription = "Favori toggle",
-                    tint = if (plant.isFavorite) Color.Red else Color.Gray
+                    tint = if (plant.isFavorite) Color.Red else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
@@ -251,7 +251,7 @@ fun AnalysisResultScreen(
                             Icon(
                                 imageVector = Icons.Rounded.LocalFlorist,
                                 contentDescription = "Botanical species icon",
-                                tint = BrandGreenPrimary,
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(56.dp)
                             )
                         }
@@ -267,7 +267,7 @@ fun AnalysisResultScreen(
                         Icon(
                             imageVector = Icons.Rounded.LocalFlorist,
                             contentDescription = "Botanical species icon",
-                            tint = BrandGreenPrimary,
+                            tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(56.dp)
                         )
                     }
@@ -279,7 +279,7 @@ fun AnalysisResultScreen(
                     text = plant.plantName,
                     fontSize = 26.sp,
                     fontWeight = FontWeight.Bold,
-                    color = BrandGreenPrimary,
+                    color = MaterialTheme.colorScheme.primary,
                     textAlign = TextAlign.Center
                 )
 
@@ -308,7 +308,7 @@ fun AnalysisResultScreen(
                         val displayConfidence = if (plant.confidence > 1.0) plant.confidence.toInt() else (plant.confidence * 100).toInt()
                         Text(
                             text = "Confiance : $displayConfidence%",
-                            color = BrandGreenPrimary,
+                            color = MaterialTheme.colorScheme.primary,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -421,12 +421,12 @@ fun AnalysisResultScreen(
                                 text = "${animatedScore.toInt()}%",
                                 fontSize = 18.sp,
                                 fontWeight = FontWeight.Black,
-                                color = BrandGreenPrimary
+                                color = MaterialTheme.colorScheme.primary
                             )
                             Text(
                                 text = "Vitalité",
                                 fontSize = 8.sp,
-                                color = Color.Gray,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontWeight = FontWeight.Bold
                             )
                         }
@@ -439,13 +439,13 @@ fun AnalysisResultScreen(
                             text = if (plant.healthScore >= 85) "Plante Excellente" else "Entretien Recommandé",
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
-                            color = BrandGreenPrimary
+                            color = MaterialTheme.colorScheme.primary
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = "Bilan global de santé établi par vision synthétisée.",
                             fontSize = 12.sp,
-                            color = Color.Gray,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             lineHeight = 16.sp
                         )
                     }
@@ -482,7 +482,7 @@ fun AnalysisResultScreen(
                     Text(
                         text = "Espèces plausibles retenues par l'analyse :",
                         fontSize = 11.sp,
-                        color = Color.Gray
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(Modifier.height(12.dp))
                     candidatesList.forEachIndexed { idx, c ->
@@ -498,7 +498,7 @@ fun AnalysisResultScreen(
                                         (if (c.scientificName.isNotBlank() && !c.scientificName.equals(c.plantName, true)) "  ·  ${c.scientificName}" else ""),
                                     fontSize = 12.sp,
                                     fontWeight = if (idx == 0) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (idx == 0) BrandGreenPrimary else MaterialTheme.colorScheme.onSurface,
+                                    color = if (idx == 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f)
@@ -508,7 +508,7 @@ fun AnalysisResultScreen(
                                     text = "${conf.roundToInt()}%",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (idx == 0) BrandGreenPrimary else Color.Gray
+                                    color = if (idx == 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             Spacer(Modifier.height(4.dp))
@@ -517,14 +517,14 @@ fun AnalysisResultScreen(
                                     .fillMaxWidth()
                                     .height(6.dp)
                                     .clip(CircleShape)
-                                    .background(Color.Gray.copy(alpha = 0.2f))
+                                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.2f))
                             ) {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth((conf / 100.0).toFloat())
                                         .height(6.dp)
                                         .clip(CircleShape)
-                                        .background(if (idx == 0) BrandGreenPrimary else BrandGreenPrimary.copy(alpha = 0.4f))
+                                        .background(if (idx == 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
                                 )
                             }
                         }
@@ -539,7 +539,7 @@ fun AnalysisResultScreen(
                     text = "Détail de la vitalité (${vitalityCriteria.size} critères évalués)",
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
-                    color = BrandGreenPrimary,
+                    color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.padding(bottom = 8.dp)
                 )
                 Column(
@@ -591,7 +591,7 @@ fun AnalysisResultScreen(
                                     .fillMaxWidth()
                                     .height(6.dp)
                                     .clip(CircleShape)
-                                    .background(Color.Gray.copy(alpha = 0.2f))
+                                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.2f))
                             ) {
                                 Box(
                                     modifier = Modifier
@@ -606,7 +606,7 @@ fun AnalysisResultScreen(
                                 Text(
                                     text = c.note,
                                     fontSize = 10.sp,
-                                    color = Color.Gray,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     lineHeight = 13.sp
                                 )
                             }
@@ -621,7 +621,7 @@ fun AnalysisResultScreen(
                 text = "Fiche Technique Botanique (Cliquez pour details)",
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Bold,
-                color = BrandGreenPrimary,
+                color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.padding(bottom = 8.dp)
             )
 
@@ -661,7 +661,7 @@ fun AnalysisResultScreen(
                         title = "Croissance",
                         value = plant.growthRate.uppercase(),
                         icon = Icons.Rounded.TrendingUp,
-                        iconColor = BrandGreenPrimary,
+                        iconColor = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.fillMaxWidth(),
                         onClick = { activeDetailItem = "Croissance" }
                     )
@@ -707,12 +707,8 @@ fun AnalysisResultScreen(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Simulation Rive section
-            InteractiveRiveSimulationSection(
-                plantToxicity = plant.toxicity,
-                lightNeeds = plant.lightNeeds,
-                waterNeeds = plant.waterNeeds
-            )
+            // Plant-specific, animated care guide
+            com.example.ui.components.CareGuideSection(plant = plant)
 
             Spacer(modifier = Modifier.height(12.dp))
 
@@ -727,7 +723,7 @@ fun AnalysisResultScreen(
                 Column(modifier = Modifier.padding(18.dp)) {
                     Text(
                         text = "Description",
-                        color = BrandGreenPrimary,
+                        color = MaterialTheme.colorScheme.primary,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -753,12 +749,12 @@ fun AnalysisResultScreen(
                     modifier = Modifier.padding(18.dp),
                     verticalAlignment = Alignment.Top
                 ) {
-                    Text("💡", fontSize = 24.sp)
+                    Icon(Icons.Rounded.Lightbulb, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(24.dp))
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
                         Text(
                             text = "Le Saviez-Vous ?",
-                            color = BrandGreenPrimary,
+                            color = MaterialTheme.colorScheme.primary,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -776,16 +772,16 @@ fun AnalysisResultScreen(
             // Natural ecosystem gallery section
             if (ecosystemImages.isNotEmpty()) {
                 Text(
-                    text = "Photos de Référence & Écosystème Naturel 🌿",
+                    text = "Photos de Référence & Écosystème Naturel",
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
-                    color = BrandGreenPrimary,
+                    color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.padding(bottom = 2.dp)
                 )
                 Text(
                     text = "Visualisez la plante elle-même ainsi que son port caractéristique dans son biotope naturel d'origine.",
                     fontSize = 11.sp,
-                    color = Color.Gray,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(bottom = 10.dp)
                 )
 
@@ -861,13 +857,13 @@ fun AnalysisResultScreen(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(CircleShape)
-                        .background(BrandGreenPrimary.copy(alpha = 0.08f))
-                        .border(1.dp, BrandGreenPrimary.copy(alpha = 0.2f), CircleShape)
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.08f))
+                        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.2f), CircleShape)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.PictureAsPdf,
                         contentDescription = "PDF Report",
-                        tint = BrandGreenPrimary,
+                        tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -885,7 +881,7 @@ fun AnalysisResultScreen(
                         )
                         onNavigateToChat()
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = BrandGreenPrimary),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                     shape = RoundedCornerShape(100.dp),
                     modifier = Modifier
                         .weight(1f)
@@ -941,13 +937,13 @@ fun ReportCorrectionDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         icon = {
-            Icon(Icons.Rounded.Spa, contentDescription = null, tint = BrandGreenPrimary, modifier = Modifier.size(32.dp))
+            Icon(Icons.Rounded.Spa, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
         },
         title = {
             Text(
                 text = "Corriger l'identification",
                 fontWeight = FontWeight.Bold,
-                color = BrandGreenPrimary,
+                color = MaterialTheme.colorScheme.primary,
                 fontSize = 18.sp
             )
         },
@@ -965,8 +961,8 @@ fun ReportCorrectionDialog(
                     label = { Text("Nom correct (ex : Pothos doré)") },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = BrandGreenPrimary,
-                        focusedLabelColor = BrandGreenPrimary
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        focusedLabelColor = MaterialTheme.colorScheme.primary
                     ),
                     modifier = Modifier.fillMaxWidth().testTag("correction_name_input")
                 )
@@ -976,8 +972,8 @@ fun ReportCorrectionDialog(
                     label = { Text("Nom scientifique (optionnel)") },
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = BrandGreenPrimary,
-                        focusedLabelColor = BrandGreenPrimary
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        focusedLabelColor = MaterialTheme.colorScheme.primary
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -988,8 +984,8 @@ fun ReportCorrectionDialog(
                     minLines = 2,
                     maxLines = 4,
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = BrandGreenPrimary,
-                        focusedLabelColor = BrandGreenPrimary
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        focusedLabelColor = MaterialTheme.colorScheme.primary
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -999,7 +995,7 @@ fun ReportCorrectionDialog(
             Button(
                 onClick = { onSubmit(name.trim(), scientificName.trim(), note.trim()) },
                 enabled = name.isNotBlank(),
-                colors = ButtonDefaults.buttonColors(containerColor = BrandGreenPrimary),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                 shape = RoundedCornerShape(100.dp)
             ) {
                 Text("Enregistrer", fontWeight = FontWeight.Bold)
@@ -1070,7 +1066,7 @@ fun MetricGridItem(
     icon: ImageVector,
     iconColor: Color,
     containerColor: Color = MaterialTheme.colorScheme.surface,
-    textColor: Color = BrandGreenPrimary,
+    textColor: Color = MaterialTheme.colorScheme.primary,
     borderColor: Color? = null,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
@@ -1109,7 +1105,7 @@ fun MetricGridItem(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    color = Color.Gray,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
@@ -1156,7 +1152,7 @@ fun CareDetailDialog(
         confirmButton = {
             Button(
                 onClick = onDismiss,
-                colors = ButtonDefaults.buttonColors(containerColor = BrandGreenPrimary),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                 shape = RoundedCornerShape(100.dp)
             ) {
                 Text("Compris !", fontWeight = FontWeight.Bold)
@@ -1175,8 +1171,8 @@ fun CareDetailDialog(
                 val iconColor = when (itemType) {
                     "Arrosage" -> Color(0xFF2196F3)
                     "Lumière" -> Color(0xFFFFBF00)
-                    "Croissance" -> BrandGreenPrimary
-                    "Toxicité" -> if (isPlantToxic(plant.toxicity)) Color.Red else Color.Gray
+                    "Croissance" -> MaterialTheme.colorScheme.primary
+                    "Toxicité" -> if (isPlantToxic(plant.toxicity)) Color.Red else MaterialTheme.colorScheme.onSurfaceVariant
                     "Famille" -> SoftTeal80
                     else -> BrandGreenSecondary
                 }
@@ -1194,7 +1190,7 @@ fun CareDetailDialog(
                     text = itemType,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
-                    color = BrandGreenPrimary
+                    color = MaterialTheme.colorScheme.primary
                 )
             }
         },

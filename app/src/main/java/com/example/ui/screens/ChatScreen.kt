@@ -70,7 +70,7 @@ fun ChatScreen(
                                 .background(BrandGreenContainer.copy(alpha = 0.5f)),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Rounded.Spa, contentDescription = "Plantia Chatbot Icon", tint = BrandGreenPrimary, modifier = Modifier.size(22.dp))
+                            Icon(Icons.Rounded.Spa, contentDescription = "Plantia Chatbot Icon", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
                         }
                         Spacer(modifier = Modifier.width(12.dp))
                         Column {
@@ -83,7 +83,7 @@ fun ChatScreen(
                             Text(
                                 text = if (isChatLoading) "Plantia réfléchit..." else "En ligne",
                                 fontSize = 11.sp,
-                                color = if (isChatLoading) BrandGreenPrimary else Color.Gray,
+                                color = if (isChatLoading) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
@@ -91,7 +91,7 @@ fun ChatScreen(
 
                     // Reset conversation helper
                     IconButton(onClick = { viewModel.clearChat() }) {
-                        Icon(Icons.Rounded.CleaningServices, contentDescription = "Nettoyer la conversation", tint = Color.Gray)
+                        Icon(Icons.Rounded.CleaningServices, contentDescription = "Nettoyer la conversation", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -137,7 +137,7 @@ fun ChatScreen(
                                         .background(BrandGreenContainer.copy(alpha = 0.3f)),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(Icons.Rounded.Spa, contentDescription = null, tint = BrandGreenPrimary)
+                                    Icon(Icons.Rounded.Spa, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                 }
                             }
                         } else {
@@ -148,7 +148,7 @@ fun ChatScreen(
                                     .background(BrandGreenContainer.copy(alpha = 0.3f)),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(Icons.Rounded.Spa, contentDescription = null, tint = BrandGreenPrimary)
+                                Icon(Icons.Rounded.Spa, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             }
                         }
 
@@ -159,13 +159,13 @@ fun ChatScreen(
                                 text = "Sujet : ${plant.plantName}",
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = BrandGreenPrimary
+                                color = MaterialTheme.colorScheme.primary
                             )
                             Text(
                                 text = plant.scientificName,
                                 fontSize = 11.sp,
                                 fontStyle = FontStyle.Italic,
-                                color = Color.Gray
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
 
@@ -175,7 +175,7 @@ fun ChatScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Close,
                                 contentDescription = "Retirer le sujet",
-                                tint = Color.Gray,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(16.dp)
                             )
                         }
@@ -244,7 +244,7 @@ fun ChatScreen(
                         ) {
                             JumpingDotsLoader()
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Plantia rédige ses recommandations...", fontSize = 11.sp, color = Color.Gray, fontWeight = FontWeight.SemiBold)
+                            Text("Plantia rédige ses recommandations...", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -262,10 +262,10 @@ fun ChatScreen(
                     OutlinedTextField(
                         value = textInput,
                         onValueChange = { textInput = it },
-                        placeholder = { Text("Posez votre question horticole...", color = Color.Gray, fontSize = 14.sp) },
+                        placeholder = { Text("Posez votre question horticole...", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp) },
                         shape = RoundedCornerShape(24.dp),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = BrandGreenPrimary,
+                            focusedBorderColor = MaterialTheme.colorScheme.primary,
                             unfocusedBorderColor = Color.LightGray,
                             focusedContainerColor = MaterialTheme.colorScheme.background,
                             unfocusedContainerColor = MaterialTheme.colorScheme.background
@@ -340,7 +340,7 @@ fun JumpingDotsLoader() {
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         modifier = Modifier.padding(start = 6.dp, bottom = 4.dp)
     ) {
-        val dotColor = BrandGreenPrimary
+        val dotColor = MaterialTheme.colorScheme.primary
         Box(modifier = Modifier.size(8.dp).graphicsLayer { translationY = offset1 }.clip(CircleShape).background(dotColor))
         Box(modifier = Modifier.size(8.dp).graphicsLayer { translationY = offset2 }.clip(CircleShape).background(dotColor))
         Box(modifier = Modifier.size(8.dp).graphicsLayer { translationY = offset3 }.clip(CircleShape).background(dotColor))

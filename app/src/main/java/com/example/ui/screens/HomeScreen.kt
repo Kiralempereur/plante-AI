@@ -150,13 +150,13 @@ fun HomeScreen(
                             text = "Mon Jardin",
                             fontSize = 28.sp,
                             fontWeight = FontWeight.Bold,
-                            color = BrandGreenPrimary,
+                            color = MaterialTheme.colorScheme.primary,
                             fontFamily = FontFamily.SansSerif
                         )
                         Text(
                             text = "Prenez soin de vos végétaux.",
                             fontSize = 14.sp,
-                            color = Color.Gray,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontWeight = FontWeight.Light
                         )
                     }
@@ -171,7 +171,7 @@ fun HomeScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.AccountCircle,
-                                tint = BrandGreenPrimary,
+                                tint = MaterialTheme.colorScheme.primary,
                                 contentDescription = "Mon Profil",
                                 modifier = Modifier.size(32.dp)
                             )
@@ -190,21 +190,21 @@ fun HomeScreen(
                             searchTabIndex = 0
                         }
                     },
-                    placeholder = { Text("Rechercher plantes, conseils ou maladies...", color = Color.Gray) },
-                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = "Search icon", tint = Color.Gray) },
+                    placeholder = { Text("Rechercher plantes, conseils ou maladies...", color = MaterialTheme.colorScheme.onSurfaceVariant) },
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = "Search icon", tint = MaterialTheme.colorScheme.onSurfaceVariant) },
                     trailingIcon = {
                         if (searchPrompt.isNotEmpty()) {
                             IconButton(onClick = { 
                                 searchPrompt = "" 
                                 searchTabIndex = 0
                             }) {
-                                Icon(Icons.Rounded.Close, contentDescription = "Clear search", tint = Color.Gray)
+                                Icon(Icons.Rounded.Close, contentDescription = "Clear search", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     },
                     shape = RoundedCornerShape(24.dp),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = BrandGreenPrimary,
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
                         unfocusedBorderColor = Color.LightGray,
                         focusedContainerColor = MaterialTheme.colorScheme.surface,
                         unfocusedContainerColor = MaterialTheme.colorScheme.surface
@@ -240,7 +240,7 @@ fun HomeScreen(
                                 Icon(
                                     imageVector = Icons.Rounded.LocalFlorist,
                                     contentDescription = "Total Plants analyzed Icon",
-                                    tint = BrandGreenPrimary,
+                                    tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Spacer(modifier = Modifier.height(12.dp))
@@ -248,13 +248,13 @@ fun HomeScreen(
                                     text = analyses.size.toString(),
                                     fontSize = 24.sp,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = BrandGreenPrimary,
+                                    color = MaterialTheme.colorScheme.primary,
                                     fontFamily = FontFamily.Monospace
                                 )
                                 Text(
                                     text = "Plantes scannées",
                                     fontSize = 12.sp,
-                                    color = Color.Gray
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
@@ -280,13 +280,13 @@ fun HomeScreen(
                                     text = if (analyses.isEmpty()) "—" else "$averageHealth%",
                                     fontSize = 24.sp,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = BrandGreenPrimary,
+                                    color = MaterialTheme.colorScheme.primary,
                                     fontFamily = FontFamily.Monospace
                                 )
                                 Text(
                                     text = "Santé Moyenne",
                                     fontSize = 12.sp,
-                                    color = Color.Gray
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
@@ -303,10 +303,10 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = if (showOnlyFavorites) "Mes Coups de Cœur ❤️" else "Toutes mes analyses 🌿",
+                            text = if (showOnlyFavorites) "Mes coups de cœur" else "Toutes mes analyses",
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
-                            color = BrandGreenPrimary
+                            color = MaterialTheme.colorScheme.primary
                         )
                         
                         IconButton(
@@ -315,7 +315,7 @@ fun HomeScreen(
                             Icon(
                                 imageVector = if (showOnlyFavorites) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                                 contentDescription = "Filtre favoris",
-                                tint = if (showOnlyFavorites) Color.Red else Color.Gray
+                                tint = if (showOnlyFavorites) Color.Red else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -337,7 +337,7 @@ fun HomeScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.CloudUpload,
-                                    tint = BrandGreenPrimary.copy(alpha = 0.4f),
+                                    tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f),
                                     contentDescription = "Aucune plante",
                                     modifier = Modifier.size(80.dp)
                                 )
@@ -346,12 +346,12 @@ fun HomeScreen(
                                     text = "Votre Jardin est vide",
                                     fontSize = 18.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = BrandGreenPrimary
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                                 Spacer(modifier = Modifier.height(8.dp))
                                 Text(
                                     text = "Appuyez sur le bouton '+' ci-dessous pour lancer votre premier scan par caméra horticole ou recherchez des espèces dans notre dictionnaire intégré en haut.",
-                                    color = Color.Gray,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontSize = 14.sp,
                                     textAlign = TextAlign.Center
                                 )
@@ -395,12 +395,12 @@ fun HomeScreen(
                                 onClick = { searchTabIndex = index },
                                 label = { Text("$label $badgeText", fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal) },
                                 colors = AssistChipDefaults.assistChipColors(
-                                    containerColor = if (isSelected) BrandGreenPrimary else MaterialTheme.colorScheme.surface,
+                                    containerColor = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
                                     labelColor = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface
                                 ),
                                 border = androidx.compose.foundation.BorderStroke(
                                     width = 1.dp,
-                                    color = if (isSelected) BrandGreenPrimary else Color.LightGray
+                                    color = if (isSelected) MaterialTheme.colorScheme.primary else Color.LightGray
                                 ),
                                 shape = RoundedCornerShape(16.dp),
                                 modifier = Modifier.testTag("search_tab_$index")
@@ -425,7 +425,7 @@ fun HomeScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.FindInPage,
-                                    tint = BrandGreenPrimary.copy(alpha = 0.3f),
+                                    tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.3f),
                                     contentDescription = "Aucun résultat",
                                     modifier = Modifier.size(80.dp)
                                 )
@@ -434,13 +434,13 @@ fun HomeScreen(
                                     text = "Aucun résultat pour \"$searchPrompt\"",
                                     fontSize = 18.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = BrandGreenPrimary,
+                                    color = MaterialTheme.colorScheme.primary,
                                     textAlign = TextAlign.Center
                                 )
                                 Spacer(modifier = Modifier.height(8.dp))
                                 Text(
                                     text = "Rassurez-vous ! Notre intelligence artificielle horticole peut répondre à cette question en direct sur l'space d'échange.",
-                                    color = Color.Gray,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontSize = 14.sp,
                                     textAlign = TextAlign.Center
                                 )
@@ -451,7 +451,7 @@ fun HomeScreen(
                                         viewModel.sendChatMessage("J'ai fait une recherche pour : « $searchPrompt ». Peux-tu me donner des conseils, caractéristiques et entretien sur ce sujet ?")
                                         onNavigateToChat()
                                     },
-                                    colors = ButtonDefaults.buttonColors(containerColor = BrandGreenPrimary),
+                                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                                     shape = RoundedCornerShape(20.dp)
                                 ) {
                                     Row(
@@ -459,7 +459,7 @@ fun HomeScreen(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         Icon(Icons.Rounded.Spa, contentDescription = "Spa icon", tint = Color.White)
-                                        Text("Consulter Plantia AI 💬", color = Color.White, fontWeight = FontWeight.Bold)
+                                        Text("Consulter Plantia AI", color = Color.White, fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
@@ -474,7 +474,7 @@ fun HomeScreen(
                                     text = "Dans votre Jardin (${searchLocalHistory.size})",
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = BrandGreenPrimary,
+                                    color = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.padding(bottom = 6.dp)
                                 )
                             }
@@ -497,7 +497,7 @@ fun HomeScreen(
                                     text = "Encyclopédie Botanique (${searchEncyclopedia.size})",
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = BrandGreenPrimary,
+                                    color = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.padding(top = 8.dp, bottom = 6.dp)
                                 )
                             }
@@ -520,7 +520,7 @@ fun HomeScreen(
                                     text = "Fiches Guides & Soins (${searchCareTips.size})",
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = BrandGreenPrimary,
+                                    color = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.padding(top = 8.dp, bottom = 6.dp)
                                 )
                             }
@@ -606,7 +606,7 @@ fun HomeScreen(
                                     text = plant.name,
                                     fontSize = 22.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = BrandGreenPrimary,
+                                    color = MaterialTheme.colorScheme.primary,
                                     textAlign = TextAlign.Center
                                 )
                                 Text(
@@ -614,7 +614,7 @@ fun HomeScreen(
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.Medium,
                                     fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
-                                    color = Color.Gray,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     textAlign = TextAlign.Center
                                 )
                             }
@@ -639,7 +639,7 @@ fun HomeScreen(
                         // Description
                         item {
                             Column {
-                                Text("Aperçu Général", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = BrandGreenPrimary)
+                                Text("Aperçu Général", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(plant.description, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f), lineHeight = 20.sp)
                             }
@@ -648,7 +648,7 @@ fun HomeScreen(
                         // Care instructions list
                         item {
                             Column {
-                                Text("Conseils d'Entretien", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = BrandGreenPrimary)
+                                Text("Conseils d'Entretien", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(plant.careInstructions, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f), lineHeight = 20.sp)
                             }
@@ -657,7 +657,7 @@ fun HomeScreen(
                         // Diseases problems
                         item {
                             Column {
-                                Text("Maladies & Facteurs à risque", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = BrandGreenPrimary)
+                                Text("Maladies & Facteurs à risque", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(plant.commonProblemsAndDiseases, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f), lineHeight = 20.sp)
                             }
@@ -690,7 +690,7 @@ fun HomeScreen(
                                     onNavigateToDetail(analysisId)
                                 }
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = BrandGreenPrimary),
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                             shape = RoundedCornerShape(16.dp),
                             modifier = Modifier.weight(1f)
                         ) {
@@ -755,7 +755,7 @@ fun HomeScreen(
                                 .background(BrandGreenContainer.copy(alpha = 0.4f))
                                 .padding(horizontal = 8.dp, vertical = 4.dp)
                         ) {
-                            Text(tip.category, fontSize = 11.sp, color = BrandGreenPrimary, fontWeight = FontWeight.Bold)
+                            Text(tip.category, fontSize = 11.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                         }
                         IconButton(onClick = { selectedCareTip = null }) {
                             Icon(Icons.Rounded.Close, contentDescription = "Fermer")
@@ -773,7 +773,7 @@ fun HomeScreen(
                             text = tip.title,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold,
-                            color = BrandGreenPrimary
+                            color = MaterialTheme.colorScheme.primary
                         )
                     }
 
@@ -808,7 +808,7 @@ fun HomeScreen(
                                 selectedCareTip = null
                                 onNavigateToChat()
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = BrandGreenPrimary),
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                             shape = RoundedCornerShape(16.dp),
                             modifier = Modifier.weight(1f)
                         ) {
@@ -830,7 +830,7 @@ fun HomeScreen(
 @Composable
 fun DetailLabelRow(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, value: String) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-        Icon(icon, contentDescription = label, tint = BrandGreenPrimary, modifier = Modifier.size(16.dp))
+        Icon(icon, contentDescription = label, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
         Spacer(modifier = Modifier.width(8.dp))
         Text(label, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = BrandGreenSecondary, modifier = Modifier.width(100.dp))
         Text(value, fontSize = 13.sp, fontWeight = FontWeight.Normal, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f))
@@ -854,7 +854,7 @@ fun EmptySearchSubcategory(message: String) {
         ) {
             Icon(Icons.Rounded.FindInPage, contentDescription = null, tint = Color.LightGray, modifier = Modifier.size(28.dp))
             Spacer(modifier = Modifier.height(4.dp))
-            Text(message, fontSize = 13.sp, color = Color.Gray, textAlign = TextAlign.Center)
+            Text(message, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         }
     }
 }
@@ -896,7 +896,7 @@ fun EncyclopediaPlantCard(
                     text = plant.name,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
-                    color = BrandGreenPrimary
+                    color = MaterialTheme.colorScheme.primary
                 )
                 Text(
                     text = plant.scientificName,
@@ -909,7 +909,7 @@ fun EncyclopediaPlantCard(
                 Text(
                     text = plant.category,
                     fontSize = 11.sp,
-                    color = Color.Gray
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
@@ -923,7 +923,7 @@ fun EncyclopediaPlantCard(
                 Text(
                     text = plant.careLevel,
                     fontSize = 11.sp,
-                    color = BrandGreenPrimary,
+                    color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -969,7 +969,7 @@ fun CareTipSearchCard(
                         text = tip.title,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
-                        color = BrandGreenPrimary,
+                        color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.weight(1f)
                     )
                     Box(
@@ -978,14 +978,14 @@ fun CareTipSearchCard(
                             .background(BrandGreenContainer.copy(alpha = 0.2f))
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
-                        Text(tip.category, fontSize = 9.sp, color = BrandGreenPrimary, fontWeight = FontWeight.Bold)
+                        Text(tip.category, fontSize = 9.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                     }
                 }
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = tip.summary,
                     fontSize = 11.sp,
-                    color = Color.Gray,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     lineHeight = 15.sp
                 )
             }
@@ -1047,7 +1047,7 @@ fun PlantScanCard(
                     Icon(
                         imageVector = Icons.Rounded.Eco,
                         contentDescription = "Plante scannée",
-                        tint = BrandGreenPrimary,
+                        tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(36.dp)
                     )
                 }
@@ -1060,7 +1060,7 @@ fun PlantScanCard(
                     text = plant.plantName,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
-                    color = BrandGreenPrimary
+                    color = MaterialTheme.colorScheme.primary
                 )
                 Text(
                     text = plant.scientificName,
@@ -1074,14 +1074,14 @@ fun PlantScanCard(
                     Icon(
                         imageVector = Icons.Rounded.EventNote,
                         contentDescription = "Scan date representation icon",
-                        tint = Color.Gray,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(14.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = dateString,
                         fontSize = 11.sp,
-                        color = Color.Gray
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }

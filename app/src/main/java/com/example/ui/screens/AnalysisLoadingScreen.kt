@@ -71,14 +71,14 @@ fun AnalysisLoadingScreen(
 
     // Interactive visual rotation of professional diagnostic messages
     val messages = listOf(
-        "🔍 Analyse de la morphologie foliaire...",
-        "🌿 Identification de l'espèce botanique...",
-        "🔬 Examen de l'état sanitaire...",
-        "💧 Évaluation des besoins hydriques...",
-        "☀️ Analyse de l'exposition lumineuse...",
-        "🦠 Recherche de pathogènes végétaux...",
-        "📊 Calcul du score de santé global...",
-        "✨ Finalisation de votre carnet d'entretien..."
+        "Analyse de la morphologie foliaire...",
+        "Identification de l'espèce botanique...",
+        "Examen de l'état sanitaire...",
+        "Évaluation des besoins hydriques...",
+        "Analyse de l'exposition lumineuse...",
+        "Recherche de pathogènes végétaux...",
+        "Calcul du score de santé global...",
+        "Finalisation de votre carnet d'entretien..."
     )
 
     var currentMessageIndex by remember { mutableIntStateOf(0) }

@@ -158,7 +158,7 @@ fun AuthScreen(
                     ) {
                         Text(
                             text = "Mot de passe oublié ?",
-                            color = BrandGreenPrimary,
+                            color = MaterialTheme.colorScheme.primary,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -177,7 +177,7 @@ fun AuthScreen(
                     }
                 },
                 enabled = configured && !isLoading,
-                colors = ButtonDefaults.buttonColors(containerColor = BrandGreenPrimary),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                 shape = Radius.ShapeLg,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -255,13 +255,13 @@ private fun AuthHeader() {
             modifier = Modifier
                 .size(64.dp)
                 .clip(CircleShape)
-                .background(BrandGreenPrimary.copy(alpha = 0.15f)),
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = Icons.Rounded.Eco,
                 contentDescription = null,
-                tint = BrandGreenPrimary,
+                tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(32.dp)
             )
         }
@@ -333,7 +333,7 @@ private fun SegmentedTabs(selected: AuthTab, onSelect: (AuthTab) -> Unit) {
                 modifier = Modifier
                     .weight(1f)
                     .clip(Radius.ShapeMd)
-                    .background(if (isSelected) BrandGreenPrimary else Color.Transparent)
+                    .background(if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent)
                     .clickable { onSelect(tab) }
                     .padding(vertical = Spacing.md),
                 contentAlignment = Alignment.Center
@@ -365,7 +365,7 @@ private fun AuthTextField(
         onValueChange = onChange,
         label = { Text(label) },
         leadingIcon = {
-            Icon(imageVector = icon, contentDescription = null, tint = BrandGreenPrimary)
+            Icon(imageVector = icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
         },
         trailingIcon = trailingIcon,
         keyboardOptions = KeyboardOptions(keyboardType = keyboard),
@@ -375,13 +375,13 @@ private fun AuthTextField(
             .fillMaxWidth()
             .testTag(testTag),
         colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = BrandGreenPrimary,
+            focusedBorderColor = MaterialTheme.colorScheme.primary,
             unfocusedBorderColor = Color.White.copy(alpha = 0.15f),
-            focusedLabelColor = BrandGreenPrimary,
+            focusedLabelColor = MaterialTheme.colorScheme.primary,
             unfocusedLabelColor = Color.White.copy(alpha = 0.5f),
             focusedTextColor = Color.White,
             unfocusedTextColor = Color.White,
-            cursorColor = BrandGreenPrimary
+            cursorColor = MaterialTheme.colorScheme.primary
         ),
         shape = Radius.ShapeMd
     )

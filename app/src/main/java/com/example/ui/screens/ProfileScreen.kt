@@ -145,7 +145,7 @@ fun ProfileScreen(
                             )
                             Text(
                                 text = "Liste des utilisateurs, scans, suspensions",
-                                color = Color.Gray,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontSize = 11.sp
                             )
                         }
@@ -194,7 +194,7 @@ fun ProfileScreen(
                         } else {
                             Icon(
                                 imageVector = Icons.Rounded.Person,
-                                tint = BrandGreenPrimary,
+                                tint = MaterialTheme.colorScheme.primary,
                                 contentDescription = "Avatar",
                                 modifier = Modifier.size(36.dp)
                             )
@@ -205,7 +205,7 @@ fun ProfileScreen(
                                 .align(Alignment.BottomEnd)
                                 .size(24.dp)
                                 .clip(CircleShape)
-                                .background(BrandGreenPrimary),
+                                .background(MaterialTheme.colorScheme.primary),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
@@ -262,7 +262,7 @@ fun ProfileScreen(
                     value = totalScans.toString(),
                     subtitle = "Analyses",
                     icon = Icons.Rounded.Yard,
-                    iconColor = BrandGreenPrimary,
+                    iconColor = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.weight(1f)
                 )
 
@@ -292,7 +292,7 @@ fun ProfileScreen(
                 )
 
                 StatCardItem(
-                    title = "Coups de ❤️",
+                    title = "Coups de cœur",
                     value = favoritesCount.toString(),
                     subtitle = "Plantes",
                     icon = Icons.Rounded.Favorite,
@@ -308,7 +308,7 @@ fun ProfileScreen(
                 text = "Paramètres de votre carnet",
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold,
-                color = BrandGreenPrimary,
+                color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.padding(bottom = 8.dp)
             )
 
@@ -321,7 +321,7 @@ fun ProfileScreen(
                     // Application Theme selection row
                     SettingsRowItem(
                         icon = if (isDarkTheme) Icons.Rounded.DarkMode else Icons.Rounded.LightMode,
-                        iconColor = BrandGreenPrimary,
+                        iconColor = MaterialTheme.colorScheme.primary,
                         title = "Thème de l'application",
                         subtitle = if (isDarkTheme) "Thème Sombre actif" else "Thème Clair actif",
                         onClick = {
@@ -391,7 +391,7 @@ fun ProfileScreen(
                     // About
                     SettingsRowItem(
                         icon = Icons.Rounded.Info,
-                        iconColor = BrandGreenPrimary,
+                        iconColor = MaterialTheme.colorScheme.primary,
                         title = "À propos",
                         subtitle = "Version, technologie et crédits",
                         onClick = { showAboutDialog = true }
@@ -418,7 +418,7 @@ fun ProfileScreen(
             Spacer(modifier = Modifier.height(32.dp))
             Text(
                 text = "Plantia AI v1.0.0 — développé par YanTech 2.0",
-                color = Color.Gray,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 11.sp,
                 textAlign = TextAlign.Center,
                 modifier = Modifier
@@ -433,7 +433,7 @@ fun ProfileScreen(
         var draftName by remember { mutableStateOf(userName) }
         AlertDialog(
             onDismissRequest = { showNameDialog = false },
-            title = { Text("Votre nom", fontWeight = FontWeight.Bold, color = BrandGreenPrimary) },
+            title = { Text("Votre nom", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) },
             text = {
                 OutlinedTextField(
                     value = draftName,
@@ -441,8 +441,8 @@ fun ProfileScreen(
                     singleLine = true,
                     label = { Text("Nom du cultivateur") },
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = BrandGreenPrimary,
-                        focusedLabelColor = BrandGreenPrimary
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        focusedLabelColor = MaterialTheme.colorScheme.primary
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -453,7 +453,7 @@ fun ProfileScreen(
                         viewModel.setUserName(draftName)
                         showNameDialog = false
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = BrandGreenPrimary),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                     shape = RoundedCornerShape(100.dp)
                 ) { Text("Enregistrer", fontWeight = FontWeight.Bold) }
             },
@@ -471,8 +471,8 @@ fun ProfileScreen(
     if (showAboutDialog) {
         AlertDialog(
             onDismissRequest = { showAboutDialog = false },
-            icon = { Icon(Icons.Rounded.Spa, contentDescription = null, tint = BrandGreenPrimary, modifier = Modifier.size(32.dp)) },
-            title = { Text("Plantia AI", fontWeight = FontWeight.Bold, color = BrandGreenPrimary) },
+            icon = { Icon(Icons.Rounded.Spa, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp)) },
+            title = { Text("Plantia AI", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) },
             text = {
                 Text(
                     text = "Version 1.0.0\n\nIdentification et diagnostic de plantes par intelligence artificielle (Pl@ntNet, Perenual, Trefle et Gemini), avec suivi de votre jardin, conseils personnalisés et export PDF.\n\nDéveloppé par YanTech 2.0.",
@@ -485,7 +485,7 @@ fun ProfileScreen(
             confirmButton = {
                 Button(
                     onClick = { showAboutDialog = false },
-                    colors = ButtonDefaults.buttonColors(containerColor = BrandGreenPrimary),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                     shape = RoundedCornerShape(100.dp)
                 ) { Text("Fermer") }
             },
@@ -517,7 +517,7 @@ fun StatCardItem(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(text = title, color = Color.Gray, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Text(text = title, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, fontWeight = FontWeight.Medium)
             Box(
                 modifier = Modifier.size(30.dp).clip(CircleShape).background(iconColor.copy(alpha = 0.16f)),
                 contentAlignment = Alignment.Center
@@ -531,7 +531,7 @@ fun StatCardItem(
             color = BrandGreenNeon,
             fontFamily = FontFamily.Monospace
         )
-        Text(text = subtitle, fontSize = 11.sp, color = Color.Gray)
+        Text(text = subtitle, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -577,7 +577,7 @@ fun SettingsRowItem(
             )
             Text(
                 text = subtitle,
-                color = Color.Gray,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 12.sp
             )
         }
@@ -585,7 +585,7 @@ fun SettingsRowItem(
         Icon(
             imageVector = Icons.Rounded.ChevronRight,
             contentDescription = "Ouvrir",
-            tint = Color.Gray,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(20.dp)
         )
     }
@@ -620,13 +620,13 @@ private fun AuthStatusCard(
                     modifier = Modifier
                         .size(36.dp)
                         .clip(CircleShape)
-                        .background(BrandGreenPrimary.copy(alpha = 0.15f)),
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = if (state.isAdmin) Icons.Rounded.AdminPanelSettings else Icons.Rounded.VerifiedUser,
                         contentDescription = null,
-                        tint = if (state.isAdmin) BrandGold else BrandGreenPrimary,
+                        tint = if (state.isAdmin) BrandGold else MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -634,7 +634,7 @@ private fun AuthStatusCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = if (state.isAdmin) "Compte administrateur" else "Connecté",
-                        color = if (state.isAdmin) BrandGold else BrandGreenPrimary,
+                        color = if (state.isAdmin) BrandGold else MaterialTheme.colorScheme.primary,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -670,7 +670,7 @@ private fun AuthStatusCard(
                     Icon(
                         imageVector = Icons.Rounded.PersonOutline,
                         contentDescription = null,
-                        tint = BrandGreenPrimary,
+                        tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(22.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
@@ -684,14 +684,14 @@ private fun AuthStatusCard(
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = "Créez un compte pour synchroniser votre jardin et retrouver vos analyses sur un autre appareil.",
-                    color = Color.Gray,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 12.sp,
                     lineHeight = 16.sp
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 Button(
                     onClick = onSignIn,
-                    colors = ButtonDefaults.buttonColors(containerColor = BrandGreenPrimary),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                     shape = RoundedCornerShape(100.dp),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -719,13 +719,13 @@ private fun AuthStatusCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(
                     modifier = Modifier.size(16.dp),
-                    color = BrandGreenPrimary,
+                    color = MaterialTheme.colorScheme.primary,
                     strokeWidth = 2.dp
                 )
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
                     text = "Vérification de la session…",
-                    color = Color.Gray,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 12.sp
                 )
             }

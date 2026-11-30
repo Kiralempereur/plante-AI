@@ -42,7 +42,13 @@ object RelayClient {
 
     /** Base URL of the relay, always ending with '/'. Empty when not configured. */
     val baseUrl: String = BuildConfig.RELAY_URL.trim().let {
-        if (it.isEmpty() || it.endsWith("/")) it else "$it/"
+        when {
+            // `.env` must hold a value for the secrets plugin, so "not-configured"
+            // (or anything that is not an http(s) URL) means "no relay".
+            !it.startsWith("http://") && !it.startsWith("https://") -> ""
+            it.endsWith("/") -> it
+            else -> "$it/"
+        }
     }
 
     /** True when both a relay URL and Firebase (for the token) are available. */

@@ -44,8 +44,8 @@ fun MainAppLayout(
         bottomBar = {
             if (showBottomBar) {
                 NavigationBar(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    tonalElevation = 8.dp,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    tonalElevation = 0.dp,
                     modifier = Modifier.testTag("app_bottom_bar")
                 ) {
                     val tabs = listOf(
@@ -78,24 +78,17 @@ fun MainAppLayout(
                                 }
                             },
                             icon = {
-                                // Springy scale + lift on the active tab. Icons are
-                                // deliberately unchanged — only the motion is new.
+                                // Subtle, quick spring on the active tab: a hint of
+                                // life without the bounce stealing attention.
                                 val scale by animateFloatAsState(
-                                    targetValue = if (isSelected) 1.18f else 1f,
+                                    targetValue = if (isSelected) 1.06f else 1f,
                                     animationSpec = spring(
-                                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                                        stiffness = Spring.StiffnessLow
+                                        dampingRatio = Spring.DampingRatioLowBouncy,
+                                        stiffness = Spring.StiffnessMediumLow
                                     ),
                                     label = "navScale"
                                 )
-                                val lift by animateFloatAsState(
-                                    targetValue = if (isSelected) -3f else 0f,
-                                    animationSpec = spring(
-                                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                                        stiffness = Spring.StiffnessLow
-                                    ),
-                                    label = "navLift"
-                                )
+                                val lift = 0f
                                 Icon(
                                     imageVector = icon,
                                     contentDescription = label,
@@ -108,10 +101,10 @@ fun MainAppLayout(
                             },
                             label = { Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = BrandGreenPrimary,
-                                selectedTextColor = BrandGreenPrimary,
-                                unselectedIconColor = Color.Gray,
-                                unselectedTextColor = Color.Gray,
+                                selectedIconColor = MaterialTheme.colorScheme.primary,
+                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                 indicatorColor = MaterialTheme.colorScheme.primaryContainer
                             )
                         )
@@ -128,26 +121,26 @@ fun MainAppLayout(
             enterTransition = {
                 slideIntoContainer(
                     AnimatedContentTransitionScope.SlideDirection.Start,
-                    animationSpec = tween(350)
-                ) + fadeIn(animationSpec = tween(350))
+                    animationSpec = tween(280)
+                ) + fadeIn(animationSpec = tween(280))
             },
             exitTransition = {
                 slideOutOfContainer(
                     AnimatedContentTransitionScope.SlideDirection.Start,
-                    animationSpec = tween(350)
-                ) + fadeOut(animationSpec = tween(350))
+                    animationSpec = tween(280)
+                ) + fadeOut(animationSpec = tween(280))
             },
             popEnterTransition = {
                 slideIntoContainer(
                     AnimatedContentTransitionScope.SlideDirection.End,
-                    animationSpec = tween(350)
-                ) + fadeIn(animationSpec = tween(350))
+                    animationSpec = tween(280)
+                ) + fadeIn(animationSpec = tween(280))
             },
             popExitTransition = {
                 slideOutOfContainer(
                     AnimatedContentTransitionScope.SlideDirection.End,
-                    animationSpec = tween(350)
-                ) + fadeOut(animationSpec = tween(350))
+                    animationSpec = tween(280)
+                ) + fadeOut(animationSpec = tween(280))
             }
         ) {
             composable(

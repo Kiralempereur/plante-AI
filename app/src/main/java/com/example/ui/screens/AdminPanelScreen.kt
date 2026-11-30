@@ -85,14 +85,14 @@ fun AdminPanelScreen(
                 Text(
                     text = if (users.isEmpty()) "Chargement…" else "${users.size} utilisateur${if (users.size > 1) "s" else ""}",
                     fontSize = 11.sp,
-                    color = Color.Gray
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             IconButton(onClick = { viewModel.loadUsers() }) {
                 Icon(
                     imageVector = Icons.Rounded.Refresh,
                     contentDescription = "Recharger",
-                    tint = BrandGreenPrimary
+                    tint = MaterialTheme.colorScheme.primary
                 )
             }
         }
@@ -106,7 +106,7 @@ fun AdminPanelScreen(
 
         if (isLoading && users.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = BrandGreenPrimary)
+                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
             }
             return@Column
         }
@@ -171,7 +171,7 @@ private fun SummaryStats(users: List<UserProfile>) {
         StatChip(
             label = "Scans totaux",
             value = totalScans.toString(),
-            color = BrandGreenPrimary,
+            color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.weight(1f)
         )
     }
@@ -221,7 +221,7 @@ private fun UserRow(user: UserProfile, onToggleBan: () -> Unit) {
                     when {
                         user.isAdmin -> BrandGold.copy(alpha = 0.20f)
                         user.suspended -> HealthCritical.copy(alpha = 0.15f)
-                        else -> BrandGreenPrimary.copy(alpha = 0.15f)
+                        else -> MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
                     }
                 ),
             contentAlignment = Alignment.Center
@@ -233,7 +233,7 @@ private fun UserRow(user: UserProfile, onToggleBan: () -> Unit) {
                 color = when {
                     user.isAdmin -> BrandGold
                     user.suspended -> HealthCritical
-                    else -> BrandGreenPrimary
+                    else -> MaterialTheme.colorScheme.primary
                 },
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Bold
@@ -278,15 +278,15 @@ private fun UserRow(user: UserProfile, onToggleBan: () -> Unit) {
             }
             Text(
                 text = user.email,
-                color = Color.Gray,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 11.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Row {
-                Text(text = "Inscrit le $dateStr", color = Color.Gray, fontSize = 10.sp)
+                Text(text = "Inscrit le $dateStr", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 10.sp)
                 Spacer(modifier = Modifier.width(Spacing.sm))
-                Text(text = "• ${user.scanCount} scan${if (user.scanCount > 1) "s" else ""}", color = BrandGreenPrimary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                Text(text = "• ${user.scanCount} scan${if (user.scanCount > 1) "s" else ""}", color = MaterialTheme.colorScheme.primary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
             }
         }
 
@@ -380,7 +380,7 @@ private fun AccessDenied() {
         Spacer(modifier = Modifier.height(Spacing.sm))
         Text(
             text = "Ce panneau est réservé au compte administrateur.",
-            color = Color.Gray,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 13.sp
         )
     }
@@ -398,15 +398,15 @@ private fun EmptyAdmin() {
         Icon(
             imageVector = Icons.Rounded.PeopleOutline,
             contentDescription = null,
-            tint = Color.Gray,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(56.dp)
         )
         Spacer(modifier = Modifier.height(Spacing.md))
-        Text(text = "Aucun utilisateur inscrit", color = Color.Gray, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        Text(text = "Aucun utilisateur inscrit", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
         Spacer(modifier = Modifier.height(Spacing.xs))
         Text(
             text = "Les inscriptions apparaîtront ici en temps réel.",
-            color = Color.Gray.copy(alpha = 0.7f),
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
             fontSize = 11.sp
         )
     }
