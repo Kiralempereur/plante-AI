@@ -1,7 +1,7 @@
 # Relais sécurisé des clés API et analyse fiable — Conception
 
 - **Date :** 2026-11-30
-- **Statut :** en attente de validation
+- **Statut :** validé et réalisé (branche `feat/relais-securise-et-refonte`)
 - **Projet :** Plantia AI (Android, Kotlin + Jetpack Compose)
 
 ## 1. Intention
@@ -204,10 +204,8 @@ Un en-tête optionnel `X-Firebase-AppCheck` sera vérifié de la même façon, a
   - `ADMIN_EMAIL` disparaît.
 - **Tests des règles** avec l'émulateur Firestore (`@firebase/rules-unit-testing`, dossier `firebase/test/`), exécutés en CI.
 
-### 7.2 Premium
-- **Dans les builds de release**, le bouton « Activer / Désactiver Premium » du profil est masqué, et l'écran Premium affiche « Bientôt disponible » à la place de l'achat.
-- `SimulatedBillingManager` n'est utilisé qu'en debug (`BuildConfig.DEBUG`).
-- La vraie facturation reste hors du périmètre (§2). Le chat (réservé au Premium) reste de toute façon limité par les quotas du relais.
+### 7.2 Premium — retiré
+Décision du propriétaire : l'application est entièrement gratuite pour le moment. L'onglet, l'écran, la facturation simulée et les verrous Premium sont supprimés ; le chat est ouvert à tous, dans la limite des quotas du relais.
 
 ### 7.3 Dépôt et portfolio
 - **Premier commit** : le travail non commité actuel, tel quel (robustesse Gemini, écran scanner, écran Premium, échantillons, tests). Puis un commit séparé pour `SUPPORT_EMAIL`, le `.gitignore` et `.env.example`.

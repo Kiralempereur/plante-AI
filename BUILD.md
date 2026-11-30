@@ -83,6 +83,23 @@ Cela veut dire que Gradle a utilisé Java 25 au lieu du JDK 21. Vérifiez que
 C:\Program Files\Android\Android Studio\jbr
 ```
 
+
+### Choisir le JDK utilisé par Gradle
+Le chemin du JDK dépend de chaque machine : il ne va pas dans le dépôt. Mettez-le dans
+votre fichier Gradle personnel, `%USERPROFILE%\.gradle\gradle.properties` :
+```
+org.gradle.java.home=C:/Program Files/Android/Android Studio/jbr
+```
+
+### En cas d'erreur « Unable to establish loopback connection »
+Sous Windows, Java n'arrive pas à créer ses sockets internes quand le nom d'utilisateur
+contient un caractère spécial (une apostrophe, par exemple). Indiquez-lui un dossier
+temporaire simple avant de lancer Gradle :
+```
+set JAVA_TOOL_OPTIONS=-Djdk.net.unixdomain.tmpdir=C:/tmp-nio
+```
+(créez d'abord le dossier `C:\tmp-nio`).
+
 ---
 
 ## Debug ou Release ?
