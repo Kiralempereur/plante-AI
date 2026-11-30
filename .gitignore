@@ -19,3 +19,6 @@ debug.keystore
 
 # Firebase config: project-specific, keep out of the public repo
 google-services.json
+
+# Firebase CLI project binding (contains the project id)
+.firebaserc

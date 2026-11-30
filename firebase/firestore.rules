@@ -1,0 +1,61 @@
+rules_version = '2';
+
+// Plantia security rules. Deploy with:  firebase deploy --only firestore:rules
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isSelf(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    // Admins are listed by hand in the Firebase console: admins/{uid}.
+    function isAdmin() {
+      return signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function changedOnly(fields) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(fields);
+    }
+
+    match /users/{uid} {
+      // A user reads their own profile; an admin reads (and lists) everyone.
+      allow read: if isSelf(uid) || isAdmin();
+
+      // Created once, right after sign-up, with server-trusted defaults only.
+      allow create: if isSelf(uid)
+        && request.auth.token.firebase.sign_in_provider != 'anonymous'
+        && request.resource.data.keys().hasOnly(['uid', 'email', 'displayName', 'createdAt', 'scanCount', 'suspended'])
+        && request.resource.data.uid == uid
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() <= 80
+        && request.resource.data.createdAt is int
+        && request.resource.data.scanCount == 0
+        && request.resource.data.suspended == false;
+
+      // The owner may only bump their scan counter by exactly one, and not while
+      // suspended. An admin may only flip the suspension flag.
+      allow update: if (isSelf(uid)
+          && resource.data.suspended == false
+          && changedOnly(['scanCount'])
+          && request.resource.data.scanCount == resource.data.scanCount + 1)
+        || (isAdmin() && changedOnly(['suspended']) && request.resource.data.suspended is bool);
+
+      allow delete: if false;
+    }
+
+    match /admins/{uid} {
+      allow read: if isSelf(uid);
+      allow write: if false;
+    }
+
+    // Everything else is closed.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
