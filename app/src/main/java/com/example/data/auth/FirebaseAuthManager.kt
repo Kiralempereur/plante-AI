@@ -2,10 +2,11 @@ package com.example.data.auth
 
 import android.content.Context
 import android.util.Log
-import com.example.BuildConfig
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -22,12 +23,12 @@ import kotlin.coroutines.resume
  * 2) **Coroutine surface.** Firebase's Java-style `addOnCompleteListener` is bridged to
  *    `suspend`/`Flow` so the ViewModel does not have to juggle callbacks.
  *
- * The [ADMIN_EMAIL] constant reads from `BuildConfig.ADMIN_EMAIL` (injected from `.env`).
- * The comparison to that email is what marks a signed-in user as admin.
+ * Admin rights come from the existence of `admins/{uid}` in Firestore (created by
+ * hand in the Firebase console), never from an e-mail compiled into the app.
+ * Anonymous users (guests signed in only to obtain a relay token) are reported as
+ * [AuthState.Guest].
  */
 class FirebaseAuthManager(context: Context) {
-
-  private val adminEmail: String = try { BuildConfig.ADMIN_EMAIL } catch (e: Throwable) { "" }
 
   /** Firebase auth handle, null when Firebase is not configured on this build. */
   private val auth: FirebaseAuth? = try {
@@ -62,7 +63,16 @@ class FirebaseAuthManager(context: Context) {
     }
     val listener = FirebaseAuth.AuthStateListener { fa ->
       val user = fa.currentUser
-      trySend(if (user == null) AuthState.Guest else user.toAuthenticated())
+      if (user == null || user.isAnonymous) {
+        trySend(AuthState.Guest)
+      } else {
+        val base = user.toAuthenticated()
+        trySend(base)
+        // Admin rights are a server-side fact: look them up, then refine the state.
+        launch {
+          if (isAdmin(user.uid) && fa.currentUser?.uid == user.uid) trySend(base.copy(isAdmin = true))
+        }
+      }
     }
     a.addAuthStateListener(listener)
     awaitClose { a.removeAuthStateListener(listener) }
@@ -151,8 +161,19 @@ class FirebaseAuthManager(context: Context) {
       email = emailStr,
       displayName = displayName?.ifBlank { emailStr.substringBefore('@') } ?: emailStr.substringBefore('@'),
       emailVerified = isEmailVerified,
-      isAdmin = adminEmail.isNotBlank() && emailStr.equals(adminEmail, ignoreCase = true)
+      isAdmin = false
     )
+  }
+
+  /** True when `admins/{uid}` exists. The security rules only let a user read their own entry. */
+  private suspend fun isAdmin(uid: String): Boolean = try {
+    suspendCancellableCoroutine { cont ->
+      FirebaseFirestore.getInstance().collection("admins").document(uid).get()
+        .addOnCompleteListener { task -> cont.resume(task.isSuccessful && task.result?.exists() == true) }
+    }
+  } catch (e: Exception) {
+    Log.w(TAG, "Admin lookup failed", e)
+    false
   }
 
   /** Converts Firebase's opaque exceptions into human-readable French messages. */

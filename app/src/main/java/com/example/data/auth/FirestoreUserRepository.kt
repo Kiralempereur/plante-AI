@@ -2,7 +2,6 @@ package com.example.data.auth
 
 import android.content.Context
 import android.util.Log
-import com.example.BuildConfig
 import com.example.data.model.UserProfile
 import com.google.firebase.FirebaseApp
 import com.google.firebase.firestore.FieldValue
@@ -19,8 +18,6 @@ import kotlin.coroutines.resume
  * always be usable in guest-only mode.
  */
 class FirestoreUserRepository(context: Context) {
-
-    private val adminEmail: String = try { BuildConfig.ADMIN_EMAIL } catch (e: Throwable) { "" }
 
     private val db: FirebaseFirestore? = try {
         if (FirebaseApp.getApps(context).isEmpty()) FirebaseApp.initializeApp(context)
@@ -62,8 +59,7 @@ class FirestoreUserRepository(context: Context) {
                     "displayName" to displayName,
                     "createdAt" to System.currentTimeMillis(),
                     "scanCount" to 0,
-                    "suspended" to false,
-                    "isAdmin" to (adminEmail.isNotBlank() && email.equals(adminEmail, ignoreCase = true))
+                    "suspended" to false
                 )
                 docRef.set(data).addOnCompleteListener { setTask ->
                     if (!setTask.isSuccessful) {

@@ -327,7 +327,11 @@ class PlantiaViewModel(application: Application) : AndroidViewModel(application)
                     val provider = android.location.LocationManager.NETWORK_PROVIDER
                     val location = locationManager?.getLastKnownLocation(provider)
                     if (location != null) {
-                        locationCtx = "Latitude: ${location.latitude}, Longitude: ${location.longitude}"
+                        // Rounded to ~11 km: a region is enough for climate context,
+                        // and the user's exact position never leaves the device.
+                        val lat = Math.round(location.latitude * 10) / 10.0
+                        val lon = Math.round(location.longitude * 10) / 10.0
+                        locationCtx = "Région approximative : latitude $lat, longitude $lon"
                         Log.d("PlantiaViewModel", "GPS/Network Location found for toxicity radar: $locationCtx")
                     }
                 }

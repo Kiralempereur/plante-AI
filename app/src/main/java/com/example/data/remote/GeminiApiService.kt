@@ -113,7 +113,6 @@ data class GeminiUsageMetadata(
 interface GeminiApiService {
     @POST("v1beta/models/gemini-2.5-flash:generateContent")
     suspend fun generateContent(
-        @Query("key") apiKey: String,
         @Body request: GeminiRequest
     ): GeminiResponse
 }
@@ -156,19 +155,14 @@ object GeminiResponses {
     }
 }
 
+/**
+ * Gemini is reached through the Plantia relay (`RELAY_URL/gemini/...`), which adds
+ * the API key server-side. When no relay is configured the base URL is a
+ * placeholder; callers check [RelayClient.requireConfigured] before any call.
+ */
 object GeminiRetrofitClient {
-    private const val BASE_URL = "https://generativelanguage.googleapis.com/"
-
-    // A multimodal call with up to 4 photos has to upload a few hundred KB and
-    // then wait on the model's reasoning: measured ~16 s on a good link, more on
-    // mobile data. The previous 30 s read timeout cut healthy responses off.
-    private val okHttpClient = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .writeTimeout(60, TimeUnit.SECONDS)
-        .readTimeout(90, TimeUnit.SECONDS)
-        .callTimeout(120, TimeUnit.SECONDS)
-        .retryOnConnectionFailure(true)
-        .build()
+    private val baseUrl: String =
+        if (RelayClient.baseUrl.isNotEmpty()) RelayClient.baseUrl + "gemini/" else "https://relay.invalid/gemini/"
 
     private val moshi = Moshi.Builder()
         .add(KotlinJsonAdapterFactory())
@@ -176,8 +170,8 @@ object GeminiRetrofitClient {
 
     val service: GeminiApiService by lazy {
         Retrofit.Builder()
-            .baseUrl(BASE_URL)
-            .client(okHttpClient)
+            .baseUrl(baseUrl)
+            .client(RelayClient.httpClient)
             .addConverterFactory(MoshiConverterFactory.create(moshi))
             .build()
             .create(GeminiApiService::class.java)

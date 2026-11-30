@@ -139,11 +139,16 @@ data class ApiIdentifiedPlant(
 object PlantApisService {
     private const val TAG = "PlantApisService"
 
-    // Keys provided by the user, dynamically resolved via BuildConfig to ensure security segregation
-    private val PLANTNET_API_KEY = com.example.BuildConfig.PLANTNET_API_KEY
-    private val PERENUAL_API_KEY = com.example.BuildConfig.PERENUAL_API_KEY
-    private val TREFLE_API_KEY = com.example.BuildConfig.TREFLE_API_KEY
+    /** Toxicity value used whenever no reliable source documents it. */
+    const val UNKNOWN_TOXICITY = "unknown"
+    const val UNKNOWN_TOXICITY_DETAILS =
+        "Aucune source fiable. Par précaution, tenez la plante hors de portée des enfants et des animaux."
 
+    // Pl@ntNet, Perenual and Trefle are reached through the Plantia relay, which
+    // adds the provider keys server-side: none of them ships in the app.
+    private val relayClient get() = RelayClient.httpClient
+
+    /** Direct client for keyless public APIs (iNaturalist). */
     private val httpClient = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
@@ -177,14 +182,7 @@ object PlantApisService {
             }
             val requestBody = builder.build()
 
-            val url = HttpUrl.Builder()
-                .scheme("https")
-                .host("my.plantnet.org")
-                .addPathSegment("api")
-                .addPathSegment("v1")
-                .addPathSegment("identify")
-                .addPathSegment("all")
-                .addQueryParameter("api-key", PLANTNET_API_KEY)
+            val url = RelayClient.url("plantnet/identify/all").newBuilder()
                 .addQueryParameter("include-common-names", "true")
                 .build()
 
@@ -193,7 +191,7 @@ object PlantApisService {
                 .post(requestBody)
                 .build()
 
-            httpClient.newCall(request).execute().use { response ->
+            relayClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
                     val errBody = response.body?.string() ?: ""
                     Log.e(TAG, "Pl@ntNet request failed with code ${response.code}: $errBody")
@@ -205,6 +203,13 @@ object PlantApisService {
                 val adapter = moshi.adapter(PlantNetIdentifyResponse::class.java)
                 return adapter.fromJson(bodyString)
             }
+        } catch (e: RelayRefusedException) {
+            // Out of Pl@ntNet quota: the analysis continues without its grounding.
+            // Suspension / maintenance must reach the user instead.
+            if (e.reason == "quota_exceeded") return null
+            throw e
+        } catch (e: RelayNotConfiguredException) {
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "Pl@ntNet query exception", e)
             return null
@@ -222,12 +227,7 @@ object PlantApisService {
     fun searchPerenualSpeciesList(query: String): PerenualListResponse? {
         try {
             Log.d(TAG, "Searching Perenual list for: $query")
-            val url = HttpUrl.Builder()
-                .scheme("https")
-                .host("perenual.com")
-                .addPathSegment("api")
-                .addPathSegment("species-list")
-                .addQueryParameter("key", PERENUAL_API_KEY)
+            val url = RelayClient.url("perenual/species-list").newBuilder()
                 .addQueryParameter("q", query)
                 .build()
 
@@ -236,7 +236,7 @@ object PlantApisService {
                 .get()
                 .build()
 
-            httpClient.newCall(request).execute().use { response ->
+            relayClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
                     Log.e(TAG, "Perenual list failed code: ${response.code}")
                     return null
@@ -258,22 +258,14 @@ object PlantApisService {
     fun getPerenualDetails(speciesId: Int): PerenualDetail? {
         try {
             Log.d(TAG, "Fetching Perenual details for ID: $speciesId")
-            val url = HttpUrl.Builder()
-                .scheme("https")
-                .host("perenual.com")
-                .addPathSegment("api")
-                .addPathSegment("species")
-                .addPathSegment("details")
-                .addPathSegment(speciesId.toString())
-                .addQueryParameter("key", PERENUAL_API_KEY)
-                .build()
+            val url = RelayClient.url("perenual/species/details/$speciesId")
 
             val request = Request.Builder()
                 .url(url)
                 .get()
                 .build()
 
-            httpClient.newCall(request).execute().use { response ->
+            relayClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
                     Log.e(TAG, "Perenual details failed code: ${response.code}")
                     return null
@@ -295,14 +287,7 @@ object PlantApisService {
     fun searchTrefle(query: String): TrefleSearchResponse? {
         try {
             Log.d(TAG, "Searching Trefle for: $query")
-            val url = HttpUrl.Builder()
-                .scheme("https")
-                .host("trefle.io")
-                .addPathSegment("api")
-                .addPathSegment("v1")
-                .addPathSegment("plants")
-                .addPathSegment("search")
-                .addQueryParameter("token", TREFLE_API_KEY)
+            val url = RelayClient.url("trefle/plants/search").newBuilder()
                 .addQueryParameter("q", query)
                 .build()
 
@@ -311,7 +296,7 @@ object PlantApisService {
                 .get()
                 .build()
 
-            httpClient.newCall(request).execute().use { response ->
+            relayClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
                     Log.e(TAG, "Trefle failed with code: ${response.code}")
                     return null
@@ -364,9 +349,19 @@ object PlantApisService {
         val waterNeeds = translateWaterNeeds(wateringRaw)
 
         // Resolve Toxicity
+        // Without a Perenual detail sheet we know nothing about toxicity: say so
+        // instead of defaulting to "non toxique".
+        val toxicityKnown = perenualDetails != null &&
+            (perenualDetails.poisonous_to_pets != null || perenualDetails.poisonous_to_humans != null || perenualDetails.toxicity != null)
         val hasToxicity = (perenualDetails?.poisonous_to_pets == 1 || perenualDetails?.poisonous_to_humans == 1 || perenualDetails?.toxicity == 1)
-        val toxicity = if (hasToxicity) "moderate" else "none"
-        val toxicityDetails = if (perenualDetails?.poisonous_to_pets == 1 && perenualDetails.poisonous_to_humans == 1) {
+        val toxicity = when {
+            hasToxicity -> "moderate"
+            toxicityKnown -> "none"
+            else -> UNKNOWN_TOXICITY
+        }
+        val toxicityDetails = if (!toxicityKnown && !hasToxicity) {
+            UNKNOWN_TOXICITY_DETAILS
+        } else if (perenualDetails?.poisonous_to_pets == 1 && perenualDetails.poisonous_to_humans == 1) {
             "Peut s'avérer toxique à l'ingestion tant pour les humains que pour les animaux domestiques"
         } else if (perenualDetails?.poisonous_to_pets == 1) {
             "Toxique pour les animaux domestiques (chiens ou chats)"

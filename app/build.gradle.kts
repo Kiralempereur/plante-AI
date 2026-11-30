@@ -83,6 +83,19 @@ android {
 secrets {
   propertiesFileName = ".env"
   defaultPropertiesFileName = ".env.example"
+  // Safety net: provider keys belong to the relay (relay/.dev.vars or Cloudflare
+  // secrets). Even if an old .env still lists them, they never reach the APK.
+  ignoreList.add("GEMINI_API_KEY")
+  ignoreList.add("PLANTNET_API_KEY")
+  ignoreList.add("PERENUAL_API_KEY")
+  ignoreList.add("TREFLE_API_KEY")
+  ignoreList.add("ADMIN_EMAIL")
+  ignoreList.add("sdk.*")
+}
+
+// Room exports its schema so database migrations can be reviewed and tested.
+ksp {
+  arg("room.schemaLocation", "$projectDir/schemas")
 }
 
 // Apply Google Services only when google-services.json is present. This lets
