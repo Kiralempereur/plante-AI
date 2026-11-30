@@ -4,10 +4,13 @@ import com.example.ui.util.BotanicalEncyclopedia
 import com.example.ui.util.SamplePlants
 import org.junit.Assert.*
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 
 /**
  * Suite de tests unitaires et audit de la base de connaissances botaniques locale de l'application Plantia AI.
  */
+@RunWith(RobolectricTestRunner::class)
 class ExampleUnitTest {
   @Test
   fun addition_isCorrect() {

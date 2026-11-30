@@ -12,6 +12,15 @@ import java.net.UnknownHostException
  */
 class NonVegetalException(message: String) : Exception(message)
 
+/** Thrown when Gemini blocks a request or response (safety filter, recitation, etc.). Its [message] is already user-facing French. */
+class AiBlockedException(message: String) : Exception(message)
+
+/** Thrown when Gemini returns no usable candidate or empty text. Its [message] is already user-facing French. */
+class AiUnavailableException(message: String) : Exception(message)
+
+/** Thrown when Gemini's response is cut off by the token budget (finishReason MAX_TOKENS). Its [message] is already user-facing French. */
+class AiTruncatedException(message: String) : Exception(message)
+
 /**
  * Turns the low-level exceptions from the network stack into clear, actionable
  * French messages, and tells connectivity failures apart from everything else.

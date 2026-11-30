@@ -88,6 +88,7 @@ fun ScannerScreen(
     val capturedBitmaps by viewModel.scannerImages.collectAsState()
 
     var isFlashEnabled by remember { mutableStateOf(false) }
+    var isCapturing by remember { mutableStateOf(false) }
     var showManualDialog by remember { mutableStateOf(false) }
     var manualQueryName by remember { mutableStateOf("") }
     var isOnline by remember { mutableStateOf(isNetworkAvailable(context)) }
@@ -156,21 +157,29 @@ fun ScannerScreen(
                         Toast.makeText(context, "Impossible de traiter la photo capturée.", Toast.LENGTH_SHORT).show()
                     } finally {
                         image.close()
+                        isCapturing = false
                     }
                 }
                 override fun onError(exception: ImageCaptureException) {
                     Toast.makeText(context, "Échec de la capture : ${exception.localizedMessage}", Toast.LENGTH_SHORT).show()
+                    isCapturing = false
                 }
             }
         )
     }
 
+    // CameraX only accepts one in-flight takePicture() call at a time; a second
+    // tap while a capture is still processing was previously silently dropped
+    // (no photo added, no feedback). This flag disables the shutter until the
+    // previous capture's callback fires, so every tap either captures or is
+    // visibly ignored via the disabled state, never lost silently.
     val onCapture: () -> Unit = {
-        if (cameraPermissionState.status.isGranted) {
+        if (!cameraPermissionState.status.isGranted) {
+            cameraPermissionState.launchPermissionRequest()
+        } else if (!isCapturing) {
+            isCapturing = true
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
             capturePhoto()
-        } else {
-            cameraPermissionState.launchPermissionRequest()
         }
     }
 
@@ -186,14 +195,14 @@ fun ScannerScreen(
         //   Compact  -> aspect 3/4 with a comfortable min height
         //   Medium/Expanded -> larger min height, still bounded so it never eats the screen
         val viewfinderMinHeight: Dp = when (widthClass) {
-            WindowWidthSize.Compact -> 320.dp
-            WindowWidthSize.Medium -> 380.dp
-            WindowWidthSize.Expanded -> 460.dp
+            WindowWidthSize.Compact -> 260.dp
+            WindowWidthSize.Medium -> 320.dp
+            WindowWidthSize.Expanded -> 380.dp
         }
         val viewfinderMaxHeight: Dp = when (widthClass) {
-            WindowWidthSize.Compact -> 520.dp
-            WindowWidthSize.Medium -> 620.dp
-            WindowWidthSize.Expanded -> 720.dp
+            WindowWidthSize.Compact -> 400.dp
+            WindowWidthSize.Medium -> 480.dp
+            WindowWidthSize.Expanded -> 560.dp
         }
 
         // ---------- Composables shared between the two layouts ----------
@@ -260,6 +269,7 @@ fun ScannerScreen(
             CameraControls(
                 onOpenGallery = { galleryLauncher.launch("image/*") },
                 onCapture = onCapture,
+                isCapturing = isCapturing,
                 onShowInfo = {
                     Toast.makeText(
                         context,
@@ -489,13 +499,17 @@ private fun Viewfinder(
         label = "laserProgress"
     )
 
-    // aspectRatio keeps a 3:4 portrait frame; heightIn bounds it against tiny/huge screens.
+    // heightIn MUST come before aspectRatio: aspectRatio resolves its height from the
+    // incoming constraints, so applying it first locks a tight height purely from the
+    // width (width / 0.75), and the heightIn that followed had nothing left to clamp —
+    // that's why the frame could balloon well past viewfinderMaxHeight. Bounding the
+    // constraints first lets aspectRatio pick 3:4 only when it actually fits.
     // No .weight, no SpaceBetween  ->  size is stable when other sections appear.
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
-            .aspectRatio(3f / 4f)
             .heightIn(min = minHeight, max = maxHeight)
+            .aspectRatio(3f / 4f)
             .clip(Radius.ShapeXxl)
             .border(2.dp, BrandGreenPrimary.copy(alpha = 0.5f), Radius.ShapeXxl)
             .background(BrandDarkSurface),
@@ -712,6 +726,12 @@ private fun CapturedPhotosStrip(
             .border(1.dp, Color.White.copy(alpha = 0.1f), Radius.ShapeLg)
             .padding(Spacing.md)
     ) {
+        // Header used to be one Row with three competing texts (count label,
+        // "L'IA combinera ces angles" hint, "Tout effacer"). Once the hint text
+        // appeared at 2+ photos, the combined content no longer fit the card
+        // width and "Tout effacer" wrapped across 3 lines, ballooning this
+        // card's height right when a 2nd photo was added. The hint now sits on
+        // its own line below, so the top row only ever holds two short texts.
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -721,29 +741,30 @@ private fun CapturedPhotosStrip(
                 text = "Photos capturées (${bitmaps.size}/$maxImages) :",
                 color = Color.White,
                 fontSize = 12.sp,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                modifier = Modifier.weight(1f, fill = false)
             )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (bitmaps.size > 1) {
-                    Text(
-                        text = "L'IA combinera ces angles 🎯",
-                        color = BrandGreenPrimary,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Spacer(modifier = Modifier.width(Spacing.md))
-                }
-                Text(
-                    text = "Tout effacer",
-                    color = Color(0xFFE57373),
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier
-                        .clip(Radius.ShapeSm)
-                        .clickable { onClear() }
-                        .padding(horizontal = Spacing.sm, vertical = Spacing.xxs)
-                )
-            }
+            Text(
+                text = "Tout effacer",
+                color = Color(0xFFE57373),
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                modifier = Modifier
+                    .clip(Radius.ShapeSm)
+                    .clickable { onClear() }
+                    .padding(horizontal = Spacing.sm, vertical = Spacing.xxs)
+            )
+        }
+        if (bitmaps.size > 1) {
+            Spacer(modifier = Modifier.height(Spacing.xxs))
+            Text(
+                text = "L'IA combinera ces angles 🎯",
+                color = BrandGreenPrimary,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Medium
+            )
         }
         Spacer(modifier = Modifier.height(Spacing.md))
         Row(
@@ -846,7 +867,8 @@ private fun ManualEntryButton(onClick: () -> Unit) {
 private fun CameraControls(
     onOpenGallery: () -> Unit,
     onCapture: () -> Unit,
-    onShowInfo: () -> Unit
+    onShowInfo: () -> Unit,
+    isCapturing: Boolean = false
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -874,7 +896,7 @@ private fun CameraControls(
                         colors = listOf(BrandGreenPrimary, BrandGreenPrimary.copy(alpha = 0.4f))
                     )
                 )
-                .clickable { onCapture() },
+                .clickable(enabled = !isCapturing) { onCapture() },
             contentAlignment = Alignment.Center
         ) {
             Box(
@@ -884,12 +906,20 @@ private fun CameraControls(
                     .background(Color.White),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.PhotoCamera,
-                    contentDescription = "Prendre photo",
-                    tint = BrandDarkBg,
-                    modifier = Modifier.size(28.dp)
-                )
+                if (isCapturing) {
+                    CircularProgressIndicator(
+                        color = BrandDarkBg,
+                        strokeWidth = 3.dp,
+                        modifier = Modifier.size(24.dp)
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.PhotoCamera,
+                        contentDescription = "Prendre photo",
+                        tint = BrandDarkBg,
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
             }
         }
         IconButton(

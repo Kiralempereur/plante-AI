@@ -245,41 +245,49 @@ private fun PlanRow(plan: PremiumPlan, selected: Boolean, onSelect: () -> Unit) 
             .testTag(if (plan.id == "annual") "select_annual_button" else "select_${plan.id}_button")
             .padding(16.dp),
     ) {
-        if (plan.isBestValue) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .clip(RoundedCornerShape(bottomStart = 12.dp, topEnd = 8.dp))
-                    .background(BrandGreenNeon)
-                    .padding(horizontal = 10.dp, vertical = 3.dp)
-            ) { Text("POPULAIRE", color = Color(0xFF04120C), fontSize = 9.sp, fontWeight = FontWeight.ExtraBold) }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            // Selection indicator
-            Box(
-                modifier = Modifier
-                    .size(22.dp)
-                    .clip(CircleShape)
-                    .border(2.dp, if (selected) BrandGreenNeon else Color.Gray, CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                if (selected) Box(Modifier.size(12.dp).clip(CircleShape).background(BrandGreenNeon))
+        // Column, not an overlaid Box+align: the "POPULAIRE" ribbon used to sit
+        // absolutely positioned at TopEnd directly on top of the price column
+        // (also right-aligned), so on the annual plan the price/period/savings
+        // text was rendered underneath the ribbon. Stacking them in normal flow
+        // makes the ribbon push the row down instead of overlapping it.
+        Column {
+            if (plan.isBestValue) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.End)
+                        .clip(RoundedCornerShape(bottomStart = 12.dp, topEnd = 8.dp))
+                        .background(BrandGreenNeon)
+                        .padding(horizontal = 10.dp, vertical = 3.dp)
+                ) { Text("POPULAIRE", color = Color(0xFF04120C), fontSize = 9.sp, fontWeight = FontWeight.ExtraBold) }
+                Spacer(Modifier.height(8.dp))
             }
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(plan.title, color = MaterialTheme.colorScheme.onSurface, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                plan.perMonthLabel?.let {
-                    Text(it, color = BrandGreenNeon, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                // Selection indicator
+                Box(
+                    modifier = Modifier
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .border(2.dp, if (selected) BrandGreenNeon else Color.Gray, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (selected) Box(Modifier.size(12.dp).clip(CircleShape).background(BrandGreenNeon))
                 }
-            }
-            Column(horizontalAlignment = Alignment.End) {
-                Text(plan.priceLabel, color = MaterialTheme.colorScheme.onSurface, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
-                Text(plan.periodLabel, color = Color.Gray, fontSize = 10.5.sp)
-                plan.savingsLabel?.let {
-                    Spacer(Modifier.height(2.dp))
-                    Box(
-                        modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(BrandGreenVivid).padding(horizontal = 6.dp, vertical = 1.dp)
-                    ) { Text(it, color = Color(0xFF04120C), fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold) }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(plan.title, color = MaterialTheme.colorScheme.onSurface, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    plan.perMonthLabel?.let {
+                        Text(it, color = BrandGreenNeon, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(plan.priceLabel, color = MaterialTheme.colorScheme.onSurface, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
+                    Text(plan.periodLabel, color = Color.Gray, fontSize = 10.5.sp)
+                    plan.savingsLabel?.let {
+                        Spacer(Modifier.height(2.dp))
+                        Box(
+                            modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(BrandGreenVivid).padding(horizontal = 6.dp, vertical = 1.dp)
+                        ) { Text(it, color = Color(0xFF04120C), fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold) }
+                    }
                 }
             }
         }

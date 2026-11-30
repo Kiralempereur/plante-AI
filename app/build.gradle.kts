@@ -11,6 +11,12 @@ plugins {
 android {
   namespace = "com.example"
   compileSdk = 36
+  // Pinned to the NDK actually installed in this SDK. The project has no native
+  // code, but without an explicit version some IDE tooling (Gradle Tooling API
+  // "phased" sync) probes for AGP's built-in default NDK version and fails hard
+  // if that exact version isn't installed (surfaces as an opaque "25.0.1" error
+  // with no further context). Pinning removes the ambiguity.
+  ndkVersion = "28.2.13676358"
 
   defaultConfig {
     applicationId = "com.aistudio.plantiaai.kqnxzy"

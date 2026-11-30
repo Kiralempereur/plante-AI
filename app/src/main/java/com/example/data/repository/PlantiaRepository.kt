@@ -21,8 +21,10 @@ import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
+import retrofit2.HttpException
 import java.io.ByteArrayOutputStream
 import java.util.UUID
 
@@ -173,7 +175,7 @@ class PlantiaRepository(
                     temperature = 0.0f
                 )
             )
-            val text = GeminiRetrofitClient.service.generateContent(geminiKey, request)
+            val text = callGeminiWithRetry(geminiKey, request)
                 .candidates?.firstOrNull()?.content?.parts?.firstOrNull()?.text
             if (text.isNullOrBlank()) return null
             val cleanJson = extractJson(text)
@@ -182,6 +184,33 @@ class PlantiaRepository(
         } catch (e: Exception) {
             Log.e("PlantiaRepository", "Comprehensive analysis failed", e)
             null
+        }
+    }
+
+    /** Gemini returns HTTP 503 ("model overloaded / high demand") frequently and
+     *  the outage is typically seconds long, not persistent. Retrying once or
+     *  twice with a short backoff avoids dropping straight to the degraded
+     *  fallback fiche for what is usually a transient blip. Other errors
+     *  (4xx, malformed request, no network) are not worth retrying and are
+     *  rethrown immediately. */
+    private suspend fun callGeminiWithRetry(
+        geminiKey: String,
+        request: GeminiRequest,
+        maxRetries: Int = 2
+    ): GeminiResponse {
+        var attempt = 0
+        while (true) {
+            try {
+                return GeminiRetrofitClient.service.generateContent(geminiKey, request)
+            } catch (e: HttpException) {
+                if (e.code() == 503 && attempt < maxRetries) {
+                    attempt++
+                    Log.w("PlantiaRepository", "Gemini 503 (high demand), retry $attempt/$maxRetries...")
+                    delay(1500L * attempt)
+                } else {
+                    throw e
+                }
+            }
         }
     }
 
@@ -1466,7 +1495,14 @@ class PlantiaRepository(
 
     private fun generateUniversalFallbackAnalysis(queryName: String, bitmap: Bitmap?, isConnectionInterrupted: Boolean = false): PlantAnalysis {
         val baseName = queryName.trim().replaceFirstChar { if (it.isLowerCase()) it.titlecase(java.util.Locale.getDefault()) else it.toString() }
-        
+
+        // Only these species have a real, curated scientific name below. Anything
+        // else must NOT get a fabricated "BaseName domestica" binomial — that
+        // reads as a real answer (worse yet, at high confidence) when it is not.
+        val isRecognizedSpecies = listOf(
+            "Monstera", "Ficus", "Basilic", "Tomate", "Rosier", "Rose", "Pothos", "Orchidée", "Cactus"
+        ).any { baseName.contains(it, ignoreCase = true) }
+
         val scientific = when {
             baseName.contains("Monstera", ignoreCase = true) -> "Monstera deliciosa"
             baseName.contains("Ficus", ignoreCase = true) -> "Ficus lyrata"
@@ -1476,7 +1512,7 @@ class PlantiaRepository(
             baseName.contains("Pothos", ignoreCase = true) -> "Epipremnum aureum"
             baseName.contains("Orchidée", ignoreCase = true) -> "Phalaenopsis amabilis"
             baseName.contains("Cactus", ignoreCase = true) -> "Cactaceae sp."
-            else -> "$baseName domestica"
+            else -> "Non déterminée"
         }
         
         val family = when {
@@ -1545,7 +1581,7 @@ class PlantiaRepository(
             plantName = baseName,
             scientificName = scientific,
             family = family,
-            confidence = 94.8,
+            confidence = if (isRecognizedSpecies) 94.8 else 0.0,
             healthScore = 88,
             healthStatus = "good",
             origin = origin,

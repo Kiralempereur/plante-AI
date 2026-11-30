@@ -24,12 +24,19 @@ object SamplePlants {
         else -> R.drawable.sample_generic
     }
 
+    /** Presets whose bundled drawable actually shows the matching plant. */
+    private val VERIFIED_PHOTO_TYPES = setOf("healthy")
+
     /**
      * Loads the real bundled photo for a preset so the analysis card shows an
      * actual plant instead of a drawn glyph. Falls back to the synthetic drawing
-     * if decoding ever fails.
+     * if decoding ever fails, or for preset types whose bundled JPG does not
+     * actually depict the plant (sample_ficus.jpg and sample_basil.jpg are
+     * mismatched stock photos — a hand holding a phone and a watering can —
+     * which made the AI diagnose the wrong subject with a low confidence score).
      */
     fun loadPresetBitmap(context: Context, type: String): Bitmap {
+        if (type !in VERIFIED_PHOTO_TYPES) return generatePlantBitmap(type)
         return try {
             BitmapFactory.decodeResource(context.resources, imageResForType(type))
                 ?: generatePlantBitmap(type)
