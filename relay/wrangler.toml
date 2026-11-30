@@ -1,0 +1,25 @@
+name = "plantia-relay"
+main = "src/index.ts"
+compatibility_date = "2024-12-01"
+
+# Secrets (set with `npx wrangler secret put <NAME>`, never committed):
+#   GEMINI_API_KEY, PLANTNET_API_KEY, PERENUAL_API_KEY, TREFLE_API_KEY, FIREBASE_PROJECT_ID
+
+[vars]
+RELAY_ENABLED = "true"
+GEMINI_MODELS = "gemini-2.5-flash"
+PLANTNET_BASE_URL = "https://my-api.plantnet.org/v2"
+QUOTA_GUEST_GEMINI = "15"
+QUOTA_GUEST_PLANTNET = "10"
+QUOTA_USER_GEMINI = "60"
+QUOTA_USER_PLANTNET = "40"
+# Keep the Gemini cap below your key's own free-tier daily quota (see AI Studio).
+GLOBAL_DAILY_GEMINI = "200"
+GLOBAL_DAILY_PLANTNET = "450"
+
+# Created with `npx wrangler d1 create plantia-usage`; paste the id it prints.
+[[d1_databases]]
+binding = "USAGE_DB"
+database_name = "plantia-usage"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+migrations_dir = "migrations"

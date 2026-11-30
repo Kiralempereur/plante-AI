@@ -1,0 +1,9 @@
+# Copy to .dev.vars (git-ignored) for `npm run dev`. Never commit real values.
+GEMINI_API_KEY=your-gemini-key
+PLANTNET_API_KEY=your-plantnet-key
+PERENUAL_API_KEY=your-perenual-key
+TREFLE_API_KEY=your-trefle-token
+FIREBASE_PROJECT_ID=your-firebase-project-id
+# Skips Firebase token checks, but ONLY for requests addressed to
+# localhost / 127.0.0.1 / 10.0.2.2 (Android emulator). Ignored once deployed.
+DEV_ALLOW_UNAUTHENTICATED=true
