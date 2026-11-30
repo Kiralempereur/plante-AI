@@ -67,7 +67,13 @@ data class PlantAnalysis(
     val verificationSourcesJson: String = "[]",
     // Whether a second-pass reconciliation call was actually needed. Useful for
     // analytics and to tell the user "we double-checked because sources disagreed".
-    val reconciliationTriggered: Boolean = false
+    val reconciliationTriggered: Boolean = false,
+    // --- Honesty fields (v6) ---
+    // False when no photo-based health diagnosis was made (Pl@ntNet-only fallback,
+    // manual entry by name). The UI then shows "Santé non évaluée", never a score.
+    val healthAssessed: Boolean = true,
+    // True for the built-in sample plants, flagged in the UI as a demonstration.
+    val isDemo: Boolean = false
 )
 
 /**

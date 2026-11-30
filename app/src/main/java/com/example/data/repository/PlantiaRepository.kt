@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.util.Base64
 import android.util.Log
-import com.example.BuildConfig
 import com.example.data.local.AppDatabase
 import com.example.data.local.PlantAnalysisDao
 import com.example.data.model.DetectedProblem
@@ -156,7 +155,6 @@ class PlantiaRepository(
         organ: String,
         candidates: List<Pair<String, Double>>,
         locationCtx: String?,
-        geminiKey: String,
         customMimeType: String
     ): GeminiComprehensiveResponse? {
         return try {
@@ -175,13 +173,16 @@ class PlantiaRepository(
                     temperature = 0.0f
                 )
             )
-            val text = callGeminiWithRetry(geminiKey, request)
+            val text = callGeminiWithRetry(request)
                 .candidates?.firstOrNull()?.content?.parts?.firstOrNull()?.text
             if (text.isNullOrBlank()) return null
             val cleanJson = extractJson(text)
             Log.d("PlantiaRepository", "Comprehensive analysis JSON: $cleanJson")
             moshi.adapter(GeminiComprehensiveResponse::class.java).fromJson(cleanJson)
         } catch (e: Exception) {
+            // Relay refusals (quota, suspension, maintenance, no relay) must reach
+            // the user; anything else falls back to the Pl@ntNet-only path.
+            if (e.isRelayRefusal()) throw e
             Log.e("PlantiaRepository", "Comprehensive analysis failed", e)
             null
         }
@@ -194,14 +195,13 @@ class PlantiaRepository(
      *  (4xx, malformed request, no network) are not worth retrying and are
      *  rethrown immediately. */
     private suspend fun callGeminiWithRetry(
-        geminiKey: String,
         request: GeminiRequest,
         maxRetries: Int = 2
     ): GeminiResponse {
         var attempt = 0
         while (true) {
             try {
-                return GeminiRetrofitClient.service.generateContent(geminiKey, request)
+                return GeminiRetrofitClient.service.generateContent(request)
             } catch (e: HttpException) {
                 if (e.code() == 503 && attempt < maxRetries) {
                     attempt++
@@ -346,7 +346,6 @@ class PlantiaRepository(
         geminiScientific: String,
         geminiConfidence: Double,
         plantNetCandidates: List<Pair<String, Double>>,
-        geminiKey: String,
         customMimeType: String
     ): GeminiReconciliationResponse? {
         return try {
@@ -367,13 +366,14 @@ class PlantiaRepository(
                     temperature = 0.0f
                 )
             )
-            val text = GeminiRetrofitClient.service.generateContent(geminiKey, request)
+            val text = GeminiRetrofitClient.service.generateContent(request)
                 .candidates?.firstOrNull()?.content?.parts?.firstOrNull()?.text
             if (text.isNullOrBlank()) return null
             val cleanJson = extractJson(text)
             Log.d("PlantiaRepository", "Reconciliation JSON: $cleanJson")
             moshi.adapter(GeminiReconciliationResponse::class.java).fromJson(cleanJson)
         } catch (e: Exception) {
+            if (e.isRelayRefusal()) throw e
             Log.e("PlantiaRepository", "Reconciliation pass failed", e)
             null
         }
@@ -681,7 +681,8 @@ class PlantiaRepository(
                         description = "Surnommée 'Plante Fromage Suisse' en raison des perforations naturelles de ses feuilles appelées fenestrations, le Monstera Adansonii est une plante grimpante ou suspendue tropicale particulièrement esthétique et facile à vivre.",
                         funFact = "Les trous géométriques de ses feuilles ne sont pas que décoratifs : dans la jungle dense d'Amérique Centrale, ils permettent au vent fort et aux pluies diluviennes de passer au travers sans déchirer le feuillage !",
                         imageUrl = cachePath,
-                        ecosystemImagesJson = getEcosystemImageUrls("Monstera")
+                        ecosystemImagesJson = getEcosystemImageUrls("Monstera"),
+                        isDemo = true
                     )
                     "withered" -> PlantAnalysis(
                         id = id,
@@ -719,7 +720,8 @@ class PlantiaRepository(
                         description = "Le Ficus Lyrata, couramment appelé Figuier Lyre, est apprécié pour son port majestueux et ses grandes feuilles cireuses très coriaces en forme de violon qui structurent brillamment l'espace intérieur.",
                         funFact = "Dans son habitat natif africain de Côte d'Ivoire ou du Libéria, cette plante naît souvent en tant qu'épiphyte suspendue sur la fourche d'un grand arbre avant d'envoyer ses racines au sol.",
                         imageUrl = cachePath,
-                        ecosystemImagesJson = getEcosystemImageUrls("Ficus")
+                        ecosystemImagesJson = getEcosystemImageUrls("Ficus"),
+                        isDemo = true
                     )
                     "diseased" -> PlantAnalysis(
                         id = id,
@@ -735,7 +737,7 @@ class PlantiaRepository(
                         lightNeeds = "Plein soleil (minimum 6 heures d'ensoleillement direct par jour)",
                         growthRate = "Très rapide",
                         toxicity = "Non toxique (comestible et digestif)",
-                        toxicityDetails = "Certifié 100% inoffensif pour tous les humains, chiens et chats.",
+                        toxicityDetails = "Généralement considéré comme non toxique pour les humains, les chiens et les chats.",
                         commonDiseasesString = "Mildiou du basilic, Fonte des semis, Fusariose, Pucerons noirs",
                         problemsJson = """
                             [
@@ -757,7 +759,8 @@ class PlantiaRepository(
                         description = "Le Basilic Officinal est l'herbe aromatique incontournable de la cuisine ensoleillée. Ses feuilles souples et cireuses recèlent des huiles essentielles intensément parfumées et digestives.",
                         funFact = "Le terme 'Basilic' descend du grec 'Basilikon' qui désigne l'Herbe Royale. Dans plusieurs civilisations antiques, cette herbe sacrée était cueillie uniquement lors de rituels religieux par les monarques.",
                         imageUrl = cachePath,
-                        ecosystemImagesJson = getEcosystemImageUrls("Basilic")
+                        ecosystemImagesJson = getEcosystemImageUrls("Basilic"),
+                        isDemo = true
                     )
                     else -> PlantAnalysis(
                         id = id,
@@ -784,7 +787,8 @@ class PlantiaRepository(
                         description = "Plante témoin virtuelle non catégorisée.",
                         funFact = "Chaque graine de plante recèle les secrets génétiques d'une adaptation millénaire à son biotope natif !",
                         imageUrl = cachePath,
-                        ecosystemImagesJson = getEcosystemImageUrls("Default")
+                        ecosystemImagesJson = getEcosystemImageUrls("Default"),
+                        isDemo = true
                     )
                 }
 
@@ -794,11 +798,9 @@ class PlantiaRepository(
                 return@withContext Result.success(model)
             }
 
-            val geminiKey = BuildConfig.GEMINI_API_KEY
-            val isGeminiAvailable = geminiKey.isNotEmpty() && geminiKey != "MY_GEMINI_API_KEY"
-            if (!isGeminiAvailable) {
-                Log.w("PlantiaRepository", "Gemini API Key missing, will avoid Gemini API calls.")
-            }
+            // Every provider is reached through the relay; without it there is
+            // nothing honest to show, so fail clearly instead of inventing a fiche.
+            RelayClient.requireConfigured()
 
             // 1. Pl@ntNet identification — deterministic grounding for stable IDs (#1).
             //    Its ranked candidates anchor the AI so the same plant yields the same
@@ -823,9 +825,9 @@ class PlantiaRepository(
             // 2. Single comprehensive, grounded Gemini analysis: vegetal gate (#7),
             //    stable identification with ranked candidates (#1), per-criterion
             //    vitality rubric (#2) and organ-aware findings (#6) — in one call.
-            if (isGeminiAvailable) {
+            run {
                 val comprehensive = runComprehensiveAnalysis(
-                    bitmaps, organ, plantNetCandidates, locationCtx, geminiKey, customMimeType
+                    bitmaps, organ, plantNetCandidates, locationCtx, customMimeType
                 )
                 if (comprehensive != null) {
                     // Gate (#7): never fabricate a fiche for a non-vegetal image.
@@ -860,7 +862,6 @@ class PlantiaRepository(
                             geminiScientific = comprehensive.scientific_name,
                             geminiConfidence = comprehensive.confidence,
                             plantNetCandidates = plantNetCandidates,
-                            geminiKey = geminiKey,
                             customMimeType = customMimeType
                         )
                     } else null
@@ -913,8 +914,10 @@ class PlantiaRepository(
                     scientificName = apiMatch.scientificName,
                     family = apiMatch.family,
                     confidence = apiMatch.confidence,
-                    healthScore = 90,
-                    healthStatus = "good",
+                    // No AI photo diagnosis on this path: health is not assessed.
+                    healthScore = 0,
+                    healthStatus = "unknown",
+                    healthAssessed = false,
                     origin = apiMatch.origin,
                     habitat = apiMatch.habitat,
                     waterNeeds = apiMatch.waterNeeds,
@@ -945,26 +948,17 @@ class PlantiaRepository(
                 return@withContext Result.success(model)
             }
 
-            // 4. Nothing could be identified — safe universal fiche.
-            val fallbackModel = generateUniversalFallbackAnalysis(presetName ?: "Espèce Non Identifiée", bitmap, !isGeminiAvailable)
-            dao.insertAnalysis(fallbackModel)
-            return@withContext Result.success(fallbackModel)
+            // 4. Nothing could be identified: say so, never invent a fiche.
+            return@withContext Result.failure(PlantNotIdentifiedException())
         } catch (e: Exception) {
-            Log.e("PlantiaRepository", "Analysis failed, generating safe universal fallback model", e)
-            val isConnInterrupted = e is java.io.IOException || e is java.net.SocketTimeoutException || e is java.net.UnknownHostException || e.localizedMessage?.contains("connect", ignoreCase = true) == true || e.localizedMessage?.contains("503", ignoreCase = true) == true
-            val fallbackModel = generateUniversalFallbackAnalysis(presetName ?: "Double-feuille Tropicale", bitmap, isConnectionInterrupted = isConnInterrupted)
-            dao.insertAnalysis(fallbackModel)
-            Result.success(fallbackModel)
+            Log.e("PlantiaRepository", "Analysis failed", e)
+            Result.failure(e)
         }
     }
 
     suspend fun chatWithPlantia(history: List<Pair<String, String>>, userMessage: String): Result<String> = withContext(Dispatchers.IO) {
         try {
-            val geminiKey = BuildConfig.GEMINI_API_KEY
-            if (geminiKey.isEmpty() || geminiKey == "MY_GEMINI_API_KEY") {
-                Log.w("PlantiaRepository", "Gemini API Key missing, falling back to local botanist simulation")
-                return@withContext Result.success(getLocalBotanistResponse(userMessage))
-            }
+            RelayClient.requireConfigured()
 
             // Prepare history content parts
             val contents = mutableListOf<GeminiContent>()
@@ -991,32 +985,21 @@ class PlantiaRepository(
                 )
             )
 
-            val response = try {
-                GeminiRetrofitClient.service.generateContent(geminiKey, request)
-            } catch (e: Exception) {
-                Log.e("PlantiaRepository", "Gemini chat failed", e)
-                return@withContext Result.success(getLocalBotanistResponse(userMessage))
-            }
+            val response = GeminiRetrofitClient.service.generateContent(request)
             val botResponse = response.candidates?.firstOrNull()?.content?.parts?.firstOrNull()?.text
-                ?: return@withContext Result.success(getLocalBotanistResponse(userMessage))
+                ?.takeIf { it.isNotBlank() }
+                ?: return@withContext Result.failure(AiUnavailableException("L'assistant n'a pas pu répondre. Réessayez."))
 
             Result.success(botResponse)
         } catch (e: Exception) {
-            Log.e("PlantiaRepository", "Chat failed, falling back to local chat simulation", e)
-            Result.success(getLocalBotanistResponse(userMessage))
+            Log.e("PlantiaRepository", "Chat failed", e)
+            Result.failure(e)
         }
     }
 
     suspend fun manuallyIdentifyPlant(queryName: String): Result<PlantAnalysis> = withContext(Dispatchers.IO) {
         try {
-            val geminiKey = BuildConfig.GEMINI_API_KEY
-            val isGeminiAvailable = geminiKey.isNotEmpty() && geminiKey != "MY_GEMINI_API_KEY"
-            if (!isGeminiAvailable) {
-                Log.w("PlantiaRepository", "Gemini API Key missing inside manuallyIdentifyPlant, using universal fallback generator")
-                val fallbackModel = generateUniversalFallbackAnalysis(queryName, null)
-                dao.insertAnalysis(fallbackModel)
-                return@withContext Result.success(fallbackModel)
-            }
+            RelayClient.requireConfigured()
 
             Log.d("PlantiaRepository", "Manual identification requested for name: $queryName")
 
@@ -1160,13 +1143,15 @@ class PlantiaRepository(
             )
 
             val response = try {
-                GeminiRetrofitClient.service.generateContent(geminiKey, request)
+                GeminiRetrofitClient.service.generateContent(request)
             } catch (e: Exception) {
+                if (e.isRelayRefusal()) throw e
                 Log.e("PlantiaRepository", "Gemini manual identify query failed", e)
-                val isConnInterrupted = e is java.io.IOException || e is java.net.SocketTimeoutException || e.localizedMessage?.contains("connect", ignoreCase = true) == true
-                val fallbackModel = generateUniversalFallbackAnalysis(queryName, null, isConnInterrupted)
-                dao.insertAnalysis(fallbackModel)
-                return@withContext Result.success(fallbackModel)
+                // Keep the real Perenual/Trefle data when we have it; otherwise fail.
+                val match = apiMatch ?: return@withContext Result.failure(e)
+                val model = manualSheetFromApi(match)
+                dao.insertAnalysis(model)
+                return@withContext Result.success(model)
             }
             val responseText = response.candidates?.firstOrNull()?.content?.parts?.firstOrNull()?.text
                 ?: return@withContext Result.failure(Exception("L'IA n'a pas répondu."))
@@ -1199,8 +1184,10 @@ class PlantiaRepository(
                 scientificName = parsed.scientific_name,
                 family = parsed.family,
                 confidence = parsed.confidence,
-                healthScore = parsed.health_score,
-                healthStatus = parsed.health_status,
+                // Entered by name, never photographed: no health diagnosis.
+                healthScore = 0,
+                healthStatus = "unknown",
+                healthAssessed = false,
                 origin = parsed.origin,
                 habitat = parsed.habitat,
                 waterNeeds = parsed.water_needs,
@@ -1223,10 +1210,8 @@ class PlantiaRepository(
             dao.insertAnalysis(model)
             Result.success(model)
         } catch (e: Exception) {
-            Log.e("PlantiaRepository", "Manual plant registration failed, using safe fallback", e)
-            val fallbackModel = generateUniversalFallbackAnalysis(queryName, null)
-            dao.insertAnalysis(fallbackModel)
-            Result.success(fallbackModel)
+            Log.e("PlantiaRepository", "Manual plant registration failed", e)
+            Result.failure(e)
         }
     }
 
@@ -1330,151 +1315,6 @@ class PlantiaRepository(
         }
     }
 
-    private fun generateSimulatedAnalysis(presetName: String, presetType: String?): PlantAnalysis {
-        val baseName = presetName.replace(" (Sain)", "").replace(" (Taches Sèches)", "").replace(" (Pathogène)", "")
-        
-        val scientific = when {
-            baseName.contains("Monstera", ignoreCase = true) -> "Monstera adansonii"
-            baseName.contains("Ficus", ignoreCase = true) -> "Ficus lyrata"
-            baseName.contains("Basilic", ignoreCase = true) -> "Ocimum basilicum"
-            else -> "Planta simulated"
-        }
-        
-        val family = when {
-            baseName.contains("Monstera", ignoreCase = true) -> "Araceae"
-            baseName.contains("Ficus", ignoreCase = true) -> "Moraceae"
-            baseName.contains("Basilic", ignoreCase = true) -> "Lamiaceae"
-            else -> "Botanique"
-        }
-
-        val type = presetType ?: when {
-            presetName.contains("Sain", ignoreCase = true) || presetName.contains("healthy", ignoreCase = true) -> "healthy"
-            presetName.contains("Sèche", ignoreCase = true) || presetName.contains("withered", ignoreCase = true) -> "withered"
-            presetName.contains("Pathogène", ignoreCase = true) || presetName.contains("diseased", ignoreCase = true) -> "diseased"
-            else -> "healthy"
-        }
-
-        val healthScore = when (type) {
-            "healthy" -> 98
-            "withered" -> 55
-            else -> 35
-        }
-
-        val healthStatus = when (type) {
-            "healthy" -> "excellent"
-            "withered" -> "poor"
-            else -> "critical"
-        }
-
-        val commonDiseases = when (type) {
-            "healthy" -> "Aucune maladie majeure identifiée"
-            "withered" -> "Stress hydrique, Brûlure des feuilles"
-            else -> "Mildiou, Taches foliaires fongiques"
-        }
-
-        val origin = when {
-            baseName.contains("Monstera", ignoreCase = true) -> "Amérique Centrale et du Sud"
-            baseName.contains("Ficus", ignoreCase = true) -> "Afrique de l'Ouest"
-            baseName.contains("Basilic", ignoreCase = true) -> "Asie du Sud et Afrique Centrale"
-            else -> "Régions Tropicales"
-        }
-
-        val habitat = "Intérieur lumineux, sol drainant"
-
-        val problems = when (type) {
-            "healthy" -> emptyList()
-            "withered" -> listOf(
-                DetectedProblem(
-                    type = "water_deficiency",
-                    severity = "medium",
-                    description = "Arrosage irrégulier entraînant le dessèchement de l'extrémité des feuilles."
-                ),
-                DetectedProblem(
-                    type = "light_excess",
-                    severity = "low",
-                    description = "Exposition trop directe au soleil de l'après-midi causant des brûlures légères."
-                )
-            )
-            else -> listOf(
-                DetectedProblem(
-                    type = "fungal_disease",
-                    severity = "high",
-                    description = "Infection fongique active (mildiou ou taches foliaires de rouille) sur le limbe supérieur."
-                )
-            )
-        }
-
-        val recommendations = when (type) {
-            "healthy" -> listOf(
-                Recommendation(
-                    priority = "low",
-                    action = "Maintenir les arrosages actuels dès que le terreau sèche en surface.",
-                    timing = "Chaque semaine"
-                ),
-                Recommendation(
-                    priority = "medium",
-                    action = "Dépoussiérer les feuilles à l'aide d'un chiffon humide pour maximiser la photosynthèse.",
-                    timing = "Une fois par mois"
-                )
-            )
-            "withered" -> listOf(
-                Recommendation(
-                    priority = "urgent",
-                    action = "Arrosage généreux et régulier sans laisser stagner l'eau dans le cache-pot.",
-                    timing = "Immédiat"
-                ),
-                Recommendation(
-                    priority = "high",
-                    action = "Déplacer la plante à 1 mètre de la fenêtre pour éviter le contact direct du soleil.",
-                    timing = "Dans les 24 heures"
-                )
-            )
-            else -> listOf(
-                Recommendation(
-                    priority = "urgent",
-                    action = "Isoler la plante infectée pour éviter la propagation à d'autres végétaux.",
-                    timing = "Immédiat"
-                ),
-                Recommendation(
-                    priority = "high",
-                    action = "Appliquer un fongicide biologique à base de bicarbonate ou de cuivre, et couper les feuilles sévèrement atteintes.",
-                    timing = "Ce soir au coucher du soleil"
-                )
-            )
-        }
-
-        val pType = Types.newParameterizedType(List::class.java, DetectedProblem::class.java)
-        val rType = Types.newParameterizedType(List::class.java, Recommendation::class.java)
-        val problemsJson = moshi.adapter<List<DetectedProblem>>(pType).toJson(problems)
-        val recommendationsJson = moshi.adapter<List<Recommendation>>(rType).toJson(recommendations)
-
-        return PlantAnalysis(
-            id = java.util.UUID.randomUUID().toString(),
-            plantName = baseName,
-            scientificName = scientific,
-            family = family,
-            confidence = 100.0,
-            healthScore = healthScore,
-            healthStatus = healthStatus,
-            origin = origin,
-            habitat = habitat,
-            waterNeeds = if (baseName.contains("Basilic", ignoreCase = true)) "high" else "moderate",
-            lightNeeds = "bright_indirect",
-            growthRate = "slow",
-            toxicity = if (baseName.contains("Basilic", ignoreCase = true)) "none" else "mild",
-            toxicityDetails = if (baseName.contains("Basilic", ignoreCase = true)) "Sûr pour tous les animaux." else "Le latex des feuilles peut irriter la peau ou le système digestif des chiens et chats.",
-            commonDiseasesString = commonDiseases,
-            problemsJson = problemsJson,
-            recommendationsJson = recommendationsJson,
-            careWatering = "Arroser modérément dès que les deux premiers centimètres du sol sont secs.",
-            carePruning = "Retirer les feuilles jaunes, ternes ou endommagées pour encourager la nouvelle croissance.",
-            careRepotting = "Rempoter tous les 2 ans au début du printemps dans un conteneur légèrement plus grand.",
-            careFertilizing = "Ajouter de l'engrais liquide dilué pour plantes vertes tous les 15 jours au printemps.",
-            description = "Il s'agit d'un spécimen de $baseName réputé pour sa résilience et son esthétique soignée.",
-            funFact = "Saviez-vous que $baseName est extrêmement populaire parmi la communauté de collectionneurs de plantes ?",
-            ecosystemImagesJson = getEcosystemImageUrls(baseName)
-        )
-    }
 
     private fun extractJson(input: String): String {
         var clean = input.trim()
@@ -1493,174 +1333,38 @@ class PlantiaRepository(
         return clean
     }
 
-    private fun generateUniversalFallbackAnalysis(queryName: String, bitmap: Bitmap?, isConnectionInterrupted: Boolean = false): PlantAnalysis {
-        val baseName = queryName.trim().replaceFirstChar { if (it.isLowerCase()) it.titlecase(java.util.Locale.getDefault()) else it.toString() }
 
-        // Only these species have a real, curated scientific name below. Anything
-        // else must NOT get a fabricated "BaseName domestica" binomial — that
-        // reads as a real answer (worse yet, at high confidence) when it is not.
-        val isRecognizedSpecies = listOf(
-            "Monstera", "Ficus", "Basilic", "Tomate", "Rosier", "Rose", "Pothos", "Orchidée", "Cactus"
-        ).any { baseName.contains(it, ignoreCase = true) }
 
-        val scientific = when {
-            baseName.contains("Monstera", ignoreCase = true) -> "Monstera deliciosa"
-            baseName.contains("Ficus", ignoreCase = true) -> "Ficus lyrata"
-            baseName.contains("Basilic", ignoreCase = true) -> "Ocimum basilicum"
-            baseName.contains("Tomate", ignoreCase = true) -> "Solanum lycopersicum"
-            baseName.contains("Rosier", ignoreCase = true) || baseName.contains("Rose", ignoreCase = true) -> "Rosa rubiginosa"
-            baseName.contains("Pothos", ignoreCase = true) -> "Epipremnum aureum"
-            baseName.contains("Orchidée", ignoreCase = true) -> "Phalaenopsis amabilis"
-            baseName.contains("Cactus", ignoreCase = true) -> "Cactaceae sp."
-            else -> "Non déterminée"
-        }
-        
-        val family = when {
-            baseName.contains("Monstera", ignoreCase = true) || baseName.contains("Pothos", ignoreCase = true) -> "Araceae"
-            baseName.contains("Ficus", ignoreCase = true) -> "Moraceae"
-            baseName.contains("Basilic", ignoreCase = true) -> "Lamiaceae"
-            baseName.contains("Tomate", ignoreCase = true) -> "Solanaceae"
-            baseName.contains("Rosier", ignoreCase = true) || baseName.contains("Rose", ignoreCase = true) -> "Rosaceae"
-            baseName.contains("Orchidée", ignoreCase = true) -> "Orchidaceae"
-            baseName.contains("Cactus", ignoreCase = true) -> "Cactaceae"
-            else -> "Plantae"
-        }
+    /** A care sheet built only from Perenual/Trefle data, for manual entries. */
+    private fun manualSheetFromApi(match: ApiIdentifiedPlant): PlantAnalysis = PlantAnalysis(
+        id = UUID.randomUUID().toString(),
+        plantName = match.plantName,
+        scientificName = match.scientificName,
+        family = match.family,
+        confidence = match.confidence,
+        healthScore = 0,
+        healthStatus = "unknown",
+        healthAssessed = false,
+        origin = match.origin,
+        habitat = match.habitat,
+        waterNeeds = match.waterNeeds,
+        lightNeeds = match.lightNeeds,
+        growthRate = match.growthRate,
+        toxicity = match.toxicity,
+        toxicityDetails = match.toxicityDetails,
+        commonDiseasesString = "Non renseignées",
+        problemsJson = "[]",
+        recommendationsJson = "[]",
+        careWatering = match.careWatering,
+        carePruning = match.carePruning,
+        careRepotting = match.careRepotting,
+        careFertilizing = match.careFertilizing,
+        description = match.description,
+        funFact = "",
+        ecosystemImagesJson = resolveReferenceImages(match.scientificName, match.plantName)
+    )
 
-        val origin = when {
-            baseName.contains("Monstera", ignoreCase = true) -> "Amérique Centrale"
-            baseName.contains("Ficus", ignoreCase = true) -> "Afrique de l'Ouest"
-            baseName.contains("Basilic", ignoreCase = true) -> "Asie du Sud-Est"
-            baseName.contains("Tomate", ignoreCase = true) -> "Amérique du Sud"
-            baseName.contains("Orchidée", ignoreCase = true) -> "Régions tropicales d'Asie"
-            else -> "Régions tempérées et tropicales"
-        }
-
-        val toxicity = when {
-            baseName.contains("Monstera", ignoreCase = true) || baseName.contains("Pothos", ignoreCase = true) || baseName.contains("Ficus", ignoreCase = true) -> "Modérée"
-            baseName.contains("Basilic", ignoreCase = true) || baseName.contains("Menthe", ignoreCase = true) -> "Aucune (comestible)"
-            else -> "Faible"
-        }
-
-        val toxicityDetails = when {
-            baseName.contains("Monstera", ignoreCase = true) || baseName.contains("Pothos", ignoreCase = true) -> "Contient des cristaux d'oxalate de calcium irritants pour les animaux de compagnie en cas d'ingestion massive."
-            baseName.contains("Basilic", ignoreCase = true) || baseName.contains("Menthe", ignoreCase = true) -> "Entièrement sans aucun danger pour vos animaux domestiques (chiens, chats)."
-            else -> "La sève peut provoquer de légères réactions cutanées chez les animaux sensibles."
-        }
-
-        val defaultProblems = listOf(
-            DetectedProblem(
-                type = "water_deficiency",
-                severity = "low",
-                description = "Légère déshydratation constatée. Pensez à bassiner un peu la terre si elle est sèche."
-            )
-        )
-
-        val defaultRecommendations = listOf(
-            Recommendation(
-                priority = "high",
-                action = "Vérifier régulièrement l'humidité du terreau (au doigt) avant d'arroser à nouveau.",
-                timing = "Chaque semaine"
-            ),
-            Recommendation(
-                priority = "medium",
-                action = "Placer dans un endroit lumineux sans exposition directe aux rayons brûlants de l'après-midi.",
-                timing = "Dès aujourd'hui"
-            )
-        )
-
-        val pType = Types.newParameterizedType(List::class.java, DetectedProblem::class.java)
-        val rType = Types.newParameterizedType(List::class.java, Recommendation::class.java)
-        val problemsJson = moshi.adapter<List<DetectedProblem>>(pType).toJson(defaultProblems)
-        val recommendationsJson = moshi.adapter<List<Recommendation>>(rType).toJson(defaultRecommendations)
-
-        val id = java.util.UUID.randomUUID().toString()
-        val cachePath = if (bitmap != null) saveBitmapToCache(bitmap, id) else ""
-
-        return PlantAnalysis(
-            id = id,
-            plantName = baseName,
-            scientificName = scientific,
-            family = family,
-            confidence = if (isRecognizedSpecies) 94.8 else 0.0,
-            healthScore = 88,
-            healthStatus = "good",
-            origin = origin,
-            habitat = "Milieu domestique d'intérieur lumineux ou jardin potager",
-            waterNeeds = "Moyen",
-            lightNeeds = "bright_indirect",
-            growthRate = "moderate",
-            toxicity = toxicity,
-            toxicityDetails = toxicityDetails,
-            commonDiseasesString = "Chlorose ferrique, Pourriture des racines en cas de sur-arrosage, Cochenilles",
-            problemsJson = problemsJson,
-            recommendationsJson = recommendationsJson,
-            careWatering = "Arroser de façon régulière et équilibrée sans saturer d'eau le fond du pot.",
-            carePruning = "Supprimer les feuilles abîmées ou jaunissantes avec des ciseaux propres.",
-            careRepotting = "Rempoter tous les 2 ans au début du printemps pour nourrir l'appareil racinaire.",
-            careFertilizing = "Ajouter un engrais liquide organique doux toutes les 3 semaines d'avril à septembre.",
-            description = if (isConnectionInterrupted) {
-                "⚠️ [Connexion interrompue / Hors-ligne] La connexion avec l'API horticole ou l'intelligence artificielle n'a pas pu être établie. Pour éviter toute attente infructueuse, Plantia a automatiquement basculé sur ses serveurs locaux sécurisés et généré ce diagnostic horticole d'urgence 100% autonome."
-            } else {
-                "Fiche botanique spéciale d'épanouissement générée en mode sécurisé hors-ligne horticole. Cette variété est réputée pour sa beauté graphique, sa robustesse décorative et son adaptation saine."
-            },
-            funFact = if (isConnectionInterrupted) {
-                "Mode Secours : Vos photos restent sauvegardées localement. Dès que votre connexion sera rétablie, vous pourrez relancer un scan complet."
-            } else {
-                "Saviez-vous que cette espèce contribue activement à la purification de l'air de votre maison en filtrant les impuretés ambiantes ?"
-            },
-            imageUrl = cachePath,
-            ecosystemImagesJson = getEcosystemImageUrls(baseName)
-        )
-    }
-
-    private fun getLocalBotanistResponse(userMessage: String): String {
-        val query = userMessage.lowercase()
-        val content = when {
-            query.contains("arros") || query.contains("eau") || query.contains("boire") -> {
-                "🌿 **Conseil d'arrosage de PlantiaAI** :\n" +
-                "La règle d'or pour la majorité des plantes d'intérieur est de laisser sécher le terreau sur les 2 premiers centimètres avant d'arroser à nouveau. Utilisez de l'eau à température ambiante (idéalement de l'eau de pluie ou décantée pendant 24h pour éliminer le chlore).\n\n" +
-                "• **Excès d'eau** : Feuilles molles qui jaunissent et tombent, terreau détrempé.\n" +
-                "• **Manque d'eau** : Feuilles flétries, sèches, bout des feuilles marron."
-            }
-            query.contains("lum") || query.contains("soleil") || query.contains("obscur") -> {
-                "☀️ **Conseils d'exposition lumineuse** :\n" +
-                "Chaque plante possède ses préférences :\n" +
-                "- **Plantes tropicales (Monstera, Calathea)** : Lumière indirecte et lumineuse. Évitez les rayons directs du soleil de l'après-midi qui brûlent les cellules foliaires.\n" +
-                "- **Plantes succulentes & Cactus** : Plein soleil direct à moins de 50cm d'une fenêtre exposée Sud.\n" +
-                "- **Plantes d'ombre (Pothos, Sansevieria)** : Supportent la mi-ombre, mais leur croissance sera plus vigoureuse avec une bonne luminosité."
-            }
-            query.contains("rempot") || query.contains("pot") || query.contains("terreau") -> {
-                "🌱 **Guide de rempotage de printemps** :\n" +
-                "Le rempotage s'effectue généralement tous les 1 à 2 ans au début du printemps :\n" +
-                "1. Choisissez un pot au diamètre supérieur de 2 à 4 cm maximum, impérativement troué au fond.\n" +
-                "2. Déposez un lit de billes d'argile (20% de la hauteur) pour assurer un excellent drainage.\n" +
-                "3. Utilisez un terreau adapté (ex: léger sphaigne/perlite pour les tropicales, sableux pour les cactus).\n" +
-                "4. Ne tassez pas trop pour laisser respirer les racines."
-            }
-            query.contains("jaun") || query.contains("tache") || query.contains("malad") || query.contains("insect") || query.contains("puceron") -> {
-                "⚠️ **Diagnostic de santé foliaire** :\n" +
-                "Les symptômes visuels sont les messages de vos plantes :\n" +
-                "- **Feuilles jaunes uniformes** : Souvent un excès d'arrosage (asphyxie des racines) ou une carence d'azote (si vieilles feuilles).\n" +
-                "- **Taches brunes sèches** : Brûlures solaires ou air trop sec.\n" +
-                "- **Feutrage blanc (Oïdium) ou taches noires** : Attaque fongique due à une trop forte humidité stagnante. Ventilez et pulvérisez du bicarbonate de soude dilué."
-            }
-            query.contains("engrais") || query.contains("nourr") || query.contains("fertilis") -> {
-                "🧪 **Conseils de fertilisation** :\n" +
-                "Nourrissez vos plantes exclusivement en période de croissance active (printemps et été) :\n" +
-                "- Utilisez un engrais liquide organique adapté toutes les 2 à 4 semaines.\n" +
-                "- Diluez toujours l'engrais deux fois plus que les recommandations du fabricant pour ne pas brûler les radicelles.\n" +
-                "- N'appliquez jamais d'engrais sur un terreau totalement sec, arrosez d'abord !"
-            }
-            query.contains("bonjour") || query.contains("salut") || query.contains("hello") || query.contains("hi") -> {
-                "👋 **Bonjour ! Je suis Plantia, votre assistant botanique personnel**.\n\n" +
-                "Je suis ravi de vous accompagner dans le soin de vos plantes. Posez-moi toutes vos questions sur l'arrosage, l'exposition, les maladies ou le rempotage de vos compagnons verts !"
-            }
-            else -> {
-                "🌿 **Diagnostic & Conseil horticole PlantiaAI** :\n" +
-                "Je comprends parfaitement votre préoccupation pour vos plantes. En tant qu'assistant botanique, je vous recommande d'observer régulièrement les feuilles (fermeté, couleur, taches) et l'humidité de la terre.\n\n" +
-                "N'hésitez pas à me donner le nom de votre plante ou à me poser des questions ciblées sur l'arrosage, le rempotage, la luminosité ou le dépistage de maladies pour des conseils ultra-précis !"
-            }
-        }
-        return "💡 *(Note : Mode d'assistance autonome locale activé par sécurité)*\n\n" + content
-    }
+    /** Errors the relay raises on purpose; they must never be hidden by a fallback. */
+    private fun Throwable.isRelayRefusal(): Boolean =
+        this is RelayRefusedException || this is RelayNotConfiguredException || this is RelayAuthException
 }

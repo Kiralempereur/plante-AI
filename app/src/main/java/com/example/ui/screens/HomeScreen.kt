@@ -105,7 +105,7 @@ fun HomeScreen(
 
     // Dynamic metrics computation
     val averageHealth = remember(analyses) {
-        if (analyses.isEmpty()) 0 else analyses.map { it.healthScore }.average().toInt()
+        analyses.filter { it.healthAssessed }.map { it.healthScore }.takeIf { it.isNotEmpty() }?.average()?.toInt() ?: 0
     }
 
     Scaffold(
@@ -1099,7 +1099,7 @@ fun PlantScanCard(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "${plant.healthScore}%",
+                        text = if (plant.healthAssessed) "${plant.healthScore}%" else "—",
                         color = healthColor,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.ExtraBold,

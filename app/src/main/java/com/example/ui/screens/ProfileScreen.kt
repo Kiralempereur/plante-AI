@@ -63,7 +63,7 @@ fun ProfileScreen(
 
     // Calculated stats
     val totalScans = analyses.size
-    val avgScore = if (analyses.isEmpty()) 0 else analyses.map { it.healthScore }.average().toInt()
+    val avgScore = analyses.filter { it.healthAssessed }.map { it.healthScore }.takeIf { it.isNotEmpty() }?.average()?.toInt() ?: 0
     val favoritesCount = analyses.count { it.isFavorite }
     
     // Care streak calculation (Mock or static simulated)
@@ -105,7 +105,7 @@ fun ProfileScreen(
             )
 
             // Admin panel entry — visible ONLY when the signed-in user's email
-            // matches BuildConfig.ADMIN_EMAIL. Non-admins never see this button.
+            // has an admins/{uid} entry in Firestore. Non-admins never see this button.
             val currentAuth = authState
             if (currentAuth is AuthState.Authenticated && currentAuth.isAdmin) {
                 Spacer(modifier = Modifier.height(12.dp))

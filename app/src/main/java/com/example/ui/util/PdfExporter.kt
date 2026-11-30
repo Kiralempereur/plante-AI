@@ -78,7 +78,11 @@ object PdfExporter {
         paint.color = Color.parseColor("#1B6B3A")
         paint.textSize = 12f
         paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        canvas.drawText("Bilan de Santé : ${plant.healthStatus.uppercase()} (Score: ${plant.healthScore}%)", marginX + 15f, currentY + 15f, paint)
+        canvas.drawText(
+            if (plant.healthAssessed) "Bilan de Santé : ${plant.healthStatus.uppercase()} (Score: ${plant.healthScore}%)"
+            else "Bilan de Santé : non évalué (fiche sans diagnostic photo)",
+            marginX + 15f, currentY + 15f, paint
+        )
         
         paint.color = Color.BLACK
         paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)

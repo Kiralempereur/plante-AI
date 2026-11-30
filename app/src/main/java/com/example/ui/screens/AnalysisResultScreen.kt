@@ -15,6 +15,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -334,6 +335,15 @@ fun AnalysisResultScreen(
                     }
                 }
 
+                if (plant.isDemo) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    StatusNotice(
+                        icon = Icons.Rounded.Info,
+                        title = "Exemple de démonstration",
+                        body = "Cette fiche illustre l'application : elle ne provient pas d'une analyse réelle."
+                    )
+                }
+
                 // --- Cross-verification badge (chantier 2). Only shown when a
                 //     verdict has been computed (verificationVerdict != "none").
                 if (plant.verificationVerdict != "none") {
@@ -370,8 +380,14 @@ fun AnalysisResultScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Custom Drawn Vitality Gauge
-            Card(
+            // Custom Drawn Vitality Gauge — only when a photo diagnosis was made.
+            if (!plant.healthAssessed) {
+                StatusNotice(
+                    icon = Icons.Rounded.HelpOutline,
+                    title = "Santé non évaluée",
+                    body = "Cette fiche décrit l'espèce, mais aucun diagnostic de santé n'a été fait sur une photo. Scannez la plante pour obtenir un bilan."
+                )
+            } else Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 shape = RoundedCornerShape(24.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -861,7 +877,12 @@ fun AnalysisResultScreen(
                 // Primary full pill advices redirect conversation call action button
                 Button(
                     onClick = {
-                        viewModel.sendChatMessage("Entretien à propos de ma plante : ${plant.plantName} (${plant.scientificName}). Son index de santé est à ${plant.healthScore}% de vitalité. Que me recommandes-tu ?")
+                        viewModel.sendChatMessage(
+                            if (plant.healthAssessed)
+                                "Entretien à propos de ma plante : ${plant.plantName} (${plant.scientificName}). Son index de santé est à ${plant.healthScore}% de vitalité. Que me recommandes-tu ?"
+                            else
+                                "Entretien à propos de ma plante : ${plant.plantName} (${plant.scientificName}). Que me recommandes-tu ?"
+                        )
                         onNavigateToChat()
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = BrandGreenPrimary),
@@ -1345,3 +1366,30 @@ private fun CrossVerificationBadge(
 }
 
 private data class Quadruple<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
+
+/** Neutral information panel used for honesty notices (demo sample, health not assessed). */
+@Composable
+private fun StatusNotice(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    body: String
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics(mergeDescendants = true) {}
+    ) {
+        Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.Top) {
+            Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(22.dp))
+            Spacer(modifier = Modifier.width(12.dp))
+            Column {
+                Text(text = title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(text = body, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+    }
+}
